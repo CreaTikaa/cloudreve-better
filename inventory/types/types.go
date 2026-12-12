@@ -227,6 +227,8 @@ type (
 		ShowReadMe bool `json:"show_read_me,omitempty"`
 		// Owner-private note for identifying this share link
 		Note string `json:"note,omitempty"`
+		// Whether logged-in visitors may upload new files and create folders in this shared folder
+		AllowUpload bool `json:"allow_upload,omitempty"`
 	}
 
 	OAuthClientProps struct {

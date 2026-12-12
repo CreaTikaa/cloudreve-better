@@ -1,0 +1,7 @@
+# Used only by Dockerfile.better (BuildKit picks <Dockerfile>.dockerignore)
+.git
+assets/.git
+assets/node_modules
+assets/build
+application/statics/assets.zip
+data

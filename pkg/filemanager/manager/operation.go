@@ -356,6 +356,8 @@ func (l *manager) CreateOrUpdateShare(ctx context.Context, path *fs.URI, args *C
 		ShareView:  args.ShareView,
 		ShowReadMe: args.ShowReadMe,
 		Note:       sanitizeShareNote(args.Note),
+		// Uploads only make sense into a folder
+		AllowUpload: args.AllowUpload && file.Type() == types.FileTypeFolder,
 	}
 
 	share, err := shareClient.Upsert(ctx, &inventory.CreateShareParams{

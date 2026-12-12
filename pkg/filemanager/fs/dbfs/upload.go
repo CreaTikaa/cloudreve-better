@@ -34,7 +34,7 @@ func (f *DBFS) PreValidateUpload(ctx context.Context, dst *fs.URI, files ...fs.P
 	}
 
 	// check ownership
-	if f.user.ID != dstFile.OwnerID() {
+	if f.user.ID != dstFile.OwnerID() && !f.shareUploadAllowed(navigator) {
 		return fmt.Errorf("failed to evaluate permission: %w", err)
 	}
 
@@ -107,8 +107,14 @@ func (f *DBFS) PrepareUpload(ctx context.Context, req *fs.UploadRequest, opts ..
 		return nil, fs.ErrPathNotExist
 	}
 
-	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && ancestor.OwnerID() != f.user.ID {
+	viaShare := ancestor.OwnerID() != f.user.ID && f.shareUploadAllowed(navigator)
+	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && ancestor.OwnerID() != f.user.ID && !viaShare {
 		return nil, fs.ErrOwnerOnly
+	}
+
+	// Uploads through a share may only add new files, never replace the owner's.
+	if viaShare && fileExisted {
+		return nil, fs.ErrFileExisted
 	}
 
 	// Lock target
@@ -409,7 +415,16 @@ func (f *DBFS) CancelUploadSession(ctx context.Context, path *fs.URI, sessionID 
 		}
 	}
 
-	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && filePrivate.OwnerID() != f.user.ID {
+	// Someone uploading through a share may cancel the upload they started (the
+	// session above was checked to be theirs and to match this file), nothing else.
+	viaShare := false
+	if session != nil && filePrivate.OwnerID() != f.user.ID {
+		if navigator, err := f.getNavigator(ctx, path); err == nil {
+			viaShare = f.shareUploadAllowed(navigator)
+		}
+	}
+
+	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && filePrivate.OwnerID() != f.user.ID && !viaShare {
 		return nil, nil, fs.ErrOwnerOnly
 	}
 
@@ -450,6 +465,19 @@ func (f *DBFS) CancelUploadSession(ctx context.Context, path *fs.URI, sessionID 
 	}
 
 	if len(filePrivate.Entities()) == 1 {
+		if viaShare {
+			// f.Delete would require the share to allow deleting, which it never does.
+			// This placeholder was created by this very upload session (checked above)
+			// and is already locked, so remove it directly.
+			entities, indexToDelete, err := f.deleteFiles(ctx, []*File{filePrivate}, nil, nil)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			f.emitFileDeleted(ctx, filePrivate)
+			return entities, &fs.IndexDiff{IndexToDelete: indexToDelete}, nil
+		}
+
 		// Only one placeholder entity, just delete this file
 		entities, indexDiff, err := f.Delete(ctx, []*fs.URI{path})
 		return entities, indexDiff, err

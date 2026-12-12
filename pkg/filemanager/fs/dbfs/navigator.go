@@ -135,6 +135,20 @@ func init() {
 		NavigatorCapabilityEnterFolder:    true,
 		NavigatorCapabilityModifyProps:    true,
 	}, shareNavigatorCapability)
+	// Same as shareNavigatorCapability, plus adding new files and folders. Used when
+	// the share allows uploads (see shareNavigator.uploadAllowed).
+	boolset.Sets(map[NavigatorCapability]bool{
+		NavigatorCapabilityDownloadFile:   true,
+		NavigatorCapabilityListChildren:   true,
+		NavigatorCapabilityGenerateThumb:  true,
+		NavigatorCapabilityLockFile:       true,
+		NavigatorCapabilityInfo:           true,
+		NavigatorCapabilityVersionControl: true,
+		NavigatorCapabilityEnterFolder:    true,
+		NavigatorCapabilityModifyProps:    true,
+		NavigatorCapabilityCreateFile:     true,
+		NavigatorCapabilityUploadFile:     true,
+	}, shareUploadNavigatorCapability)
 	boolset.Sets(map[NavigatorCapability]bool{
 		NavigatorCapabilityListChildren: true,
 		NavigatorCapabilityDeleteFile:   true,

@@ -13,6 +13,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
+	"github.com/cloudreve/Cloudreve/v4/pkg/boolset"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/encrypt"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/eventhub"
@@ -762,6 +763,14 @@ func (f *DBFS) getNavigator(ctx context.Context, path *fs.URI, requiredCapabilit
 
 	// Check fs capabilities
 	capabilities := res.Capabilities(false).Capability
+	if sn, ok := res.(*shareNavigator); ok && sn.share == nil && !allEnabled(capabilities, requiredCapabilities) {
+		// A share's capabilities depend on its settings (e.g. allowing uploads), which
+		// are only known once the share is loaded. Load it and check again.
+		if _, err := sn.Root(ctx, path); err != nil {
+			return nil, err
+		}
+		capabilities = res.Capabilities(false).Capability
+	}
 	for _, capability := range requiredCapabilities {
 		if !capabilities.Enabled(int(capability)) {
 			return nil, fs.ErrNotSupportedAction.WithError(fmt.Errorf("action %v is not supported under current fs", capability))
@@ -769,6 +778,22 @@ func (f *DBFS) getNavigator(ctx context.Context, path *fs.URI, requiredCapabilit
 	}
 
 	return res, nil
+}
+
+func allEnabled(capabilities *boolset.BooleanSet, required []NavigatorCapability) bool {
+	for _, capability := range required {
+		if !capabilities.Enabled(int(capability)) {
+			return false
+		}
+	}
+	return true
+}
+
+// shareUploadAllowed reports whether navigator is a share that lets the current
+// user add new files and folders, even though they don't own them.
+func (f *DBFS) shareUploadAllowed(navigator Navigator) bool {
+	sn, ok := navigator.(*shareNavigator)
+	return ok && sn.uploadAllowed()
 }
 
 func (f *DBFS) navigatorId(path *fs.URI) string {

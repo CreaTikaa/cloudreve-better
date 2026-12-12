@@ -57,7 +57,9 @@ func (f *DBFS) Create(ctx context.Context, path *fs.URI, fileType types.FileType
 			WithError(fmt.Errorf("object with the same name but different type %v already exist", ancestor.Type()))
 	}
 
-	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && ancestor.Owner().ID != f.user.ID {
+	// Shares that allow uploads let visitors add new files and folders. Existing
+	// objects were already handled above, so nothing gets replaced.
+	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && ancestor.Owner().ID != f.user.ID && !f.shareUploadAllowed(navigator) {
 		return nil, fs.ErrOwnerOnly
 	}
 

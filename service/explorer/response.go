@@ -339,6 +339,8 @@ type Share struct {
 	Password  string `json:"password,omitempty"`
 	ShareView bool   `json:"share_view,omitempty"`
 	Note      string `json:"note,omitempty"`
+	// Whether logged-in visitors may upload into this shared folder
+	AllowUpload bool `json:"allow_upload,omitempty"`
 
 	// Only viewable if explicitly unlocked by owner
 	SourceUri string `json:"source_uri,omitempty"`
@@ -380,6 +382,7 @@ func BuildShare(ctx context.Context, s *ent.Share, base *url.URL, hasher hashid.
 		if s.Props != nil {
 			res.ShareView = s.Props.ShareView
 			res.Note = s.Props.Note
+			res.AllowUpload = s.Props.AllowUpload
 		}
 	}
 
