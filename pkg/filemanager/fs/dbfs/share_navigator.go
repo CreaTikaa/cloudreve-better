@@ -26,7 +26,10 @@ const (
 	PurchaseTicketHeader = constants.CrHeaderPrefix + "Purchase-Ticket"
 )
 
-var shareNavigatorCapability = &boolset.BooleanSet{}
+var (
+	shareNavigatorCapability       = &boolset.BooleanSet{}
+	shareUploadNavigatorCapability = &boolset.BooleanSet{}
+)
 
 // NewShareNavigator creates a navigator for user's "shared" file system.
 func NewShareNavigator(u *ent.User, fileClient inventory.FileClient, shareClient inventory.ShareClient,
@@ -149,7 +152,6 @@ func (n *shareNavigator) Root(ctx context.Context, path *fs.URI) (*File, error) 
 	n.shareRoot.OwnerModel = n.owner
 	n.shareRoot.IsUserRoot = true
 	n.shareRoot.disableView = (share.Props == nil || !share.Props.ShareView) && n.user.ID != n.owner.ID
-	n.shareRoot.CapabilitiesBs = n.Capabilities(false).Capability
 
 	// Check if any ancestors is deleted
 	if ownerRoot.Name() != inventory.RootFolderName {
@@ -175,6 +177,9 @@ func (n *shareNavigator) Root(ctx context.Context, path *fs.URI) (*File, error) 
 	n.ownerRoot = ownerRoot
 	n.ownerRoot.Path[pathIndexRoot] = newMyIDUri(hashid.EncodeUserID(n.hasher, n.owner.ID))
 	n.share = share
+	// Computed last: capabilities depend on the share's settings, and are only
+	// granted once every check above has passed.
+	n.shareRoot.CapabilitiesBs = n.Capabilities(false).Capability
 	return n.shareRoot, nil
 }
 
@@ -267,9 +272,29 @@ func (n *shareNavigator) latestSharedSingleFile(ctx context.Context) (*File, err
 	return nil, fs.ErrPathNotExist
 }
 
+// uploadAllowed reports whether the current user may add new files and folders
+// to this share: the share is a folder share with uploads turned on, and the
+// user is logged in and is not its owner (the owner uses their own file system).
+func (n *shareNavigator) uploadAllowed() bool {
+	if n.share == nil || n.singleFileShare || n.share.Props == nil || !n.share.Props.AllowUpload {
+		return false
+	}
+
+	if n.user == nil || inventory.IsAnonymousUser(n.user) {
+		return false
+	}
+
+	return n.owner != nil && n.user.ID != n.owner.ID
+}
+
 func (n *shareNavigator) Capabilities(isSearching bool) *fs.NavigatorProps {
+	capability := shareNavigatorCapability
+	if n.uploadAllowed() {
+		capability = shareUploadNavigatorCapability
+	}
+
 	res := &fs.NavigatorProps{
-		Capability:            shareNavigatorCapability,
+		Capability:            capability,
 		OrderDirectionOptions: fullOrderDirectionOption,
 		OrderByOptions:        fullOrderByOption,
 		MaxPageSize:           n.config.MaxPageSize,

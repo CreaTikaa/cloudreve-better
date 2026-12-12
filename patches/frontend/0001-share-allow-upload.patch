@@ -1,0 +1,151 @@
+diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
+index 57d9cea..77ead2f 100644
+--- a/public/locales/en-US/application.json
++++ b/public/locales/en-US/application.json
+@@ -621,6 +621,8 @@
+     "unlinkOnlyDes": "Delete file records only, physical files will not be deleted.",
+     "shareView": "Share view setting",
+     "shareViewDes": "If selected, other users can see your view setting (layout, sorting, etc.) saved on the server server when accessing this shared folder.",
++    "shareAllowUpload": "Allow uploads",
++    "shareAllowUploadDes": "If selected, logged-in users who open this link can upload files and folders and create folders here. They cannot overwrite, rename or delete anything. Uploaded files belong to you and count against your storage.",
+     "showReadme": "Show README file",
+     "showReadmeDes": "If selected, the <0>README.md</0> file (case-sensitive) in the directory will be automatically displayed for visitors.",
+     "viewSetting": "View setting",
+diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
+index 4e0af00..5ec9e8f 100644
+--- a/public/locales/fr-FR/application.json
++++ b/public/locales/fr-FR/application.json
+@@ -674,6 +674,8 @@
+     "unlinkOnlyDes": "Supprimer uniquement les enregistrements de fichiers, les fichiers physiques ne seront pas supprimés",
+     "shareView": "Paramètre de vue de partage",
+     "shareViewDes": "Si sélectionné, les autres utilisateurs peuvent voir votre paramètre de vue (disposition, tri, etc.) enregistré sur le serveur lors de l'accès à ce dossier partagé.",
++    "shareAllowUpload": "Autoriser l'envoi de fichiers",
++    "shareAllowUploadDes": "Si sélectionné, les utilisateurs connectés qui ouvrent ce lien peuvent y envoyer des fichiers et des dossiers, et y créer des dossiers. Ils ne peuvent rien écraser, renommer ni supprimer. Les fichiers envoyés vous appartiennent et sont décomptés de votre espace de stockage.",
+     "showReadme": "Afficher le fichier README",
+     "showReadmeDes": "Si sélectionné, le fichier <0>README.md</0> (sensible à la casse) dans le répertoire sera automatiquement affiché pour les visiteurs.",
+     "viewSetting": "Paramètre de vue",
+diff --git a/src/api/explorer.ts b/src/api/explorer.ts
+index 5e828d5..db9b25c 100644
+--- a/src/api/explorer.ts
++++ b/src/api/explorer.ts
+@@ -77,6 +77,7 @@ export interface Share {
+   expires?: string;
+   is_private?: boolean;
+   share_view?: boolean;
++  allow_upload?: boolean;
+   remain_downloads?: number;
+   created_at?: string;
+   url: string;
+@@ -309,6 +310,7 @@ export interface ShareCreateService {
+   expire?: number;
+   share_view?: boolean;
+   show_readme?: boolean;
++  allow_upload?: boolean;
+   note?: string;
+ }
+ 
+diff --git a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
+index a2e1e62..ad1c71e 100644
+--- a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
++++ b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
+@@ -117,9 +117,13 @@ export const getActionOpt = (
+     }
+ 
+     const parentCap = new Boolset(parent.capability);
+-    display.showCreateFolder = parentCap.enabled(NavigatorCapability.create_file) && parent.owned;
+-    display.showCreateFile = display.showCreateFolder && fmIndex == FileManagerIndex.main;
+-    display.showUpload = display.showCreateFile;
++    // In a share, the server only grants create_file when the share allows uploads
++    // to this user, who can then add files and folders but not create empty files.
++    const inShare = new CrUri(parent.path).fs() == Filesystem.share;
++    const canAdd = parentCap.enabled(NavigatorCapability.create_file) && (parent.owned || inShare);
++    display.showCreateFolder = canAdd;
++    display.showCreateFile = canAdd && parent.owned && fmIndex == FileManagerIndex.main;
++    display.showUpload = canAdd && fmIndex == FileManagerIndex.main;
+     if (display.showCreateFile) {
+       const allViewers = Object.entries(ViewersByID);
+       for (let i = 0; i < allViewers.length; i++) {
+diff --git a/src/component/FileManager/Dialogs/Share/ShareDialog.tsx b/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
+index e2f80c1..eaba566 100644
+--- a/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
++++ b/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
+@@ -47,6 +47,7 @@ const shareToSetting = (share: ShareModel, t: TFunction): ShareSetting => {
+     use_custom_password: true,
+     share_view: share.share_view,
+     show_readme: share.show_readme,
++    allow_upload: share.allow_upload,
+     downloads: share.remain_downloads != undefined && share.remain_downloads > 0,
+     note_enabled: !!share.note,
+     note: share.note ?? "",
+diff --git a/src/component/FileManager/Dialogs/Share/ShareSetting.tsx b/src/component/FileManager/Dialogs/Share/ShareSetting.tsx
+index 03f201c..1534b99 100644
+--- a/src/component/FileManager/Dialogs/Share/ShareSetting.tsx
++++ b/src/component/FileManager/Dialogs/Share/ShareSetting.tsx
+@@ -29,6 +29,7 @@ import Eye from "../../../Icons/Eye.tsx";
+ import TableSettingsOutlined from "../../../Icons/TableSettings.tsx";
+ import Tag from "../../../Icons/Tag.tsx";
+ import Timer from "../../../Icons/Timer.tsx";
++import Upload from "../../../Icons/Upload.tsx";
+ 
+ const Accordion = styled(MuiAccordion)(() => ({
+   border: "0px solid rgba(0, 0, 0, .125)",
+@@ -81,6 +82,7 @@ export interface ShareSetting {
+   password?: string;
+   share_view?: boolean;
+   show_readme?: boolean;
++  allow_upload?: boolean;
+   downloads?: boolean;
+   expires?: boolean;
+   note_enabled?: boolean;
+@@ -137,7 +139,8 @@ const ShareSettingContent = ({ setting, file, editing, onSettingChange }: ShareS
+   };
+ 
+   const handleCheck =
+-    (prop: "is_private" | "share_view" | "show_readme" | "expires" | "downloads" | "note_enabled") => () => {
++    (prop: "is_private" | "share_view" | "show_readme" | "allow_upload" | "expires" | "downloads" | "note_enabled") =>
++    () => {
+       if (!setting[prop]) {
+         handleExpand(prop === "note_enabled" ? "note" : prop)(null, true);
+       }
+@@ -237,6 +240,20 @@ const ShareSettingContent = ({ setting, file, editing, onSettingChange }: ShareS
+               <Trans i18nKey="application:modals.showReadmeDes" components={[<Code />]} />
+             </AccordionDetails>
+           </Accordion>
++          <Accordion expanded={expanded === "allow_upload"} onChange={handleExpand("allow_upload")}>
++            <AccordionSummary aria-controls="panel1a-content" id="panel1a-header">
++              <StyledListItemButton>
++                <ListItemIcon>
++                  <Upload />
++                </ListItemIcon>
++                <ListItemText primary={t("application:modals.shareAllowUpload")} />
++                <ListItemSecondaryAction>
++                  <Checkbox checked={!!setting.allow_upload} onChange={handleCheck("allow_upload")} />
++                </ListItemSecondaryAction>
++              </StyledListItemButton>
++            </AccordionSummary>
++            <AccordionDetails>{t("application:modals.shareAllowUploadDes")}</AccordionDetails>
++          </Accordion>
+         </>
+       )}
+       <Accordion expanded={expanded === "expires"} onChange={handleExpand("expires")}>
+diff --git a/src/redux/thunks/share.ts b/src/redux/thunks/share.ts
+index 5b046b8..ea4adfc 100644
+--- a/src/redux/thunks/share.ts
++++ b/src/redux/thunks/share.ts
+@@ -1,7 +1,7 @@
+ import i18next from "i18next";
+ import { closeSnackbar, enqueueSnackbar, SnackbarKey } from "notistack";
+ import { getFileInfo, getFileList, getShareInfo, sendCreateShare, sendUpdateShare } from "../../api/api.ts";
+-import { FileResponse, Share, ShareCreateService } from "../../api/explorer.ts";
++import { FileResponse, FileType, Share, ShareCreateService } from "../../api/explorer.ts";
+ import { DefaultCloseAction, OpenReadMeAction } from "../../component/Common/Snackbar/snackbar.tsx";
+ import { ShareSetting } from "../../component/FileManager/Dialogs/Share/ShareSetting.tsx";
+ import { getPaginationState } from "../../component/FileManager/Pagination/PaginationFooter.tsx";
+@@ -32,6 +32,7 @@ export function createOrUpdateShareLink(
+       password: setting.password,
+       share_view: setting.share_view,
+       show_readme: setting.show_readme,
++      allow_upload: file.type == FileType.folder ? setting.allow_upload : undefined,
+       downloads: setting.downloads && setting.downloads_val.value > 0 ? setting.downloads_val.value : undefined,
+       expire: setting.expires && setting.expires_val.value > 0 ? setting.expires_val.value : undefined,
+       note: trimmedNote || undefined,
