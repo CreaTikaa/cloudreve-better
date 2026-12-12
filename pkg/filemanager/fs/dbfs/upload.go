@@ -107,8 +107,11 @@ func (f *DBFS) PrepareUpload(ctx context.Context, req *fs.UploadRequest, opts ..
 		return nil, fs.ErrPathNotExist
 	}
 
-	viaShare := ancestor.OwnerID() != f.user.ID && f.shareUploadAllowed(navigator)
-	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && ancestor.OwnerID() != f.user.ID && !viaShare {
+	// System writes (e.g. a thumbnail generated for someone viewing the share) bypass the
+	// owner check and are not uploads through the share.
+	_, bypassOwnerCheck := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool)
+	viaShare := !bypassOwnerCheck && ancestor.OwnerID() != f.user.ID && f.shareUploadAllowed(navigator)
+	if !bypassOwnerCheck && ancestor.OwnerID() != f.user.ID && !viaShare {
 		return nil, fs.ErrOwnerOnly
 	}
 
