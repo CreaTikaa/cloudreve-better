@@ -1,5 +1,5 @@
 diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
-index 57d9cea..77ead2f 100644
+index 57d9cea..856fdd7 100644
 --- a/public/locales/en-US/application.json
 +++ b/public/locales/en-US/application.json
 @@ -621,6 +621,8 @@
@@ -7,12 +7,12 @@ index 57d9cea..77ead2f 100644
      "shareView": "Share view setting",
      "shareViewDes": "If selected, other users can see your view setting (layout, sorting, etc.) saved on the server server when accessing this shared folder.",
 +    "shareAllowUpload": "Allow uploads",
-+    "shareAllowUploadDes": "If selected, logged-in users who open this link can upload files and folders and create folders here. They cannot overwrite, rename or delete anything. Uploaded files belong to you and count against your storage.",
++    "shareAllowUploadDes": "If selected, logged-in users who open this link can upload files and folders and create folders here. They can also rename files and folders inside it, but cannot overwrite or delete anything. Uploaded files belong to you and count against your storage.",
      "showReadme": "Show README file",
      "showReadmeDes": "If selected, the <0>README.md</0> file (case-sensitive) in the directory will be automatically displayed for visitors.",
      "viewSetting": "View setting",
 diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
-index 4e0af00..5ec9e8f 100644
+index 4e0af00..28e9c21 100644
 --- a/public/locales/fr-FR/application.json
 +++ b/public/locales/fr-FR/application.json
 @@ -674,6 +674,8 @@
@@ -20,7 +20,7 @@ index 4e0af00..5ec9e8f 100644
      "shareView": "Paramètre de vue de partage",
      "shareViewDes": "Si sélectionné, les autres utilisateurs peuvent voir votre paramètre de vue (disposition, tri, etc.) enregistré sur le serveur lors de l'accès à ce dossier partagé.",
 +    "shareAllowUpload": "Autoriser l'envoi de fichiers",
-+    "shareAllowUploadDes": "Si sélectionné, les utilisateurs connectés qui ouvrent ce lien peuvent y envoyer des fichiers et des dossiers, et y créer des dossiers. Ils ne peuvent rien écraser, renommer ni supprimer. Les fichiers envoyés vous appartiennent et sont décomptés de votre espace de stockage.",
++    "shareAllowUploadDes": "Si sélectionné, les utilisateurs connectés qui ouvrent ce lien peuvent y envoyer des fichiers et des dossiers, et y créer des dossiers. Ils peuvent aussi renommer les fichiers et dossiers qu'il contient, mais ne peuvent rien écraser ni supprimer. Les fichiers envoyés vous appartiennent et sont décomptés de votre espace de stockage.",
      "showReadme": "Afficher le fichier README",
      "showReadmeDes": "Si sélectionné, le fichier <0>README.md</0> (sensible à la casse) dans le répertoire sera automatiquement affiché pour les visiteurs.",
      "viewSetting": "Paramètre de vue",
@@ -45,7 +45,7 @@ index 5e828d5..db9b25c 100644
  }
  
 diff --git a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
-index a2e1e62..ad1c71e 100644
+index a2e1e62..64ffe8e 100644
 --- a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
 +++ b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
 @@ -117,9 +117,13 @@ export const getActionOpt = (
@@ -65,6 +65,20 @@ index a2e1e62..ad1c71e 100644
      if (display.showCreateFile) {
        const allViewers = Object.entries(ViewersByID);
        for (let i = 0; i < allViewers.length; i++) {
+@@ -205,9 +209,12 @@ export const getActionOpt = (
+     (display.orCapability.enabled(NavigatorCapability.soft_delete) ||
+       display.orCapability.enabled(NavigatorCapability.delete_file));
+   display.showRestore = display.andCapability?.enabled(NavigatorCapability.restore);
++  // In a share, the server only grants rename_file when the share allows uploads to
++  // this user, who may then rename anything inside it.
++  const renameInShare = parentUrl.fs() == Filesystem.share;
+   display.showRename =
+     targets.length == 1 &&
+-    display.allUpdatable &&
++    (display.allUpdatable || renameInShare) &&
+     display.orCapability &&
+     display.orCapability.enabled(NavigatorCapability.rename_file);
+   display.showCopy = display.hasUpdatable && !!display.orCapability;
 diff --git a/src/component/FileManager/Dialogs/Share/ShareDialog.tsx b/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
 index e2f80c1..eaba566 100644
 --- a/src/component/FileManager/Dialogs/Share/ShareDialog.tsx

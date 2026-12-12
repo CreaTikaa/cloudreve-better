@@ -164,7 +164,9 @@ func (f *DBFS) Rename(ctx context.Context, path *fs.URI, newName string) (fs.Fil
 	}
 	oldName := target.Name()
 
-	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && target.Owner().ID != f.user.ID {
+	// Shares that allow uploads also let visitors rename what's inside them. The shared
+	// folder itself is the share's root, refused just below.
+	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && target.Owner().ID != f.user.ID && !f.shareUploadAllowed(navigator) {
 		return nil, nil, fs.ErrOwnerOnly
 	}
 

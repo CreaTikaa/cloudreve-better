@@ -9,9 +9,10 @@ A small fork of [Cloudreve](https://github.com/cloudreve/cloudreve) (Community e
 The share dialog gets an **Allow uploads** checkbox (off by default, folders only). When it is on, any **logged-in** user who opens the share link can:
 
 - upload files and folders into the shared folder (button, menu or drag and drop),
-- create folders in it.
+- create folders in it,
+- rename any file or folder inside it (not the shared folder itself).
 
-They still **cannot** overwrite, rename, move or delete anything, and anonymous visitors can never upload. Uploaded files belong to the share's owner and count against the owner's storage.
+They still **cannot** overwrite, move or delete anything, and anonymous visitors can never upload. Uploaded files belong to the share's owner and count against the owner's storage.
 
 How it works:
 
