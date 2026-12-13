@@ -38,15 +38,15 @@ func TestShareNavigatorUploadAllowed(t *testing.T) {
 			require.Equal(t, tt.wantAllowed, (&DBFS{}).shareUploadAllowed(n))
 
 			capability := n.Capabilities(false).Capability
-			for _, c := range []NavigatorCapability{NavigatorCapabilityUploadFile, NavigatorCapabilityCreateFile} {
+			for _, c := range []NavigatorCapability{NavigatorCapabilityUploadFile, NavigatorCapabilityCreateFile, NavigatorCapabilityRenameFile} {
 				require.Equal(t, tt.wantAllowed, capability.Enabled(int(c)), "capability %d", c)
 			}
 
 			// Reading is unaffected, and destructive actions are never granted.
 			require.True(t, capability.Enabled(int(NavigatorCapabilityListChildren)))
 			require.True(t, capability.Enabled(int(NavigatorCapabilityDownloadFile)))
-			for _, c := range []NavigatorCapability{NavigatorCapabilityDeleteFile, NavigatorCapabilityRenameFile,
-				NavigatorCapabilitySoftDelete, NavigatorCapabilityShare} {
+			for _, c := range []NavigatorCapability{NavigatorCapabilityDeleteFile, NavigatorCapabilitySoftDelete,
+				NavigatorCapabilityShare} {
 				require.False(t, capability.Enabled(int(c)), "capability %d", c)
 			}
 		})

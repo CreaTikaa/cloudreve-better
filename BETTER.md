@@ -9,19 +9,33 @@ A small fork of [Cloudreve](https://github.com/cloudreve/cloudreve) (Community e
 The share dialog gets an **Allow uploads** checkbox (off by default, folders only). When it is on, any **logged-in** user who opens the share link can:
 
 - upload files and folders into the shared folder (button, menu or drag and drop),
-- create folders in it.
+- create folders in it,
+- rename any file or folder inside it (not the shared folder itself).
 
-They still **cannot** overwrite, rename, move or delete anything, and anonymous visitors can never upload. Uploaded files belong to the share's owner and count against the owner's storage.
+They still **cannot** overwrite, move or delete anything, and anonymous visitors can never upload. Uploaded files belong to the share's owner and count against the owner's storage.
 
 How it works:
 
 - `inventory/types/types.go`: new `ShareProps.AllowUpload` (stored in the share's JSON props column, so no migration). It is ignored by the upstream build, so going back to the official image is safe.
-- `pkg/filemanager/fs/dbfs/share_navigator.go`: `uploadAllowed()` decides, and `Capabilities()` adds `CreateFile`/`UploadFile` only then.
+- `pkg/filemanager/fs/dbfs/share_navigator.go`: `uploadAllowed()` decides, and `Capabilities()` adds `CreateFile`/`UploadFile`/`RenameFile` only then.
 - `pkg/filemanager/fs/dbfs/dbfs.go`: `getNavigator()` loads the share before checking a write capability; `shareUploadAllowed()` helper.
-- Owner checks relaxed only in `PreValidateUpload`, `PrepareUpload` (new files only, never a new version of an existing file), `Create` and `CancelUploadSession` (only the uploader's own session). Every other owner-only check is unchanged.
+- Owner checks relaxed only in `PreValidateUpload`, `PrepareUpload` (new files only, never a new version of an existing file), `Create`, `Rename` (the shared folder itself stays protected as the share's root) and `CancelUploadSession` (only the uploader's own session). Every other owner-only check is unchanged.
+- Background work: thumbnails generated for a visitor (a system write that bypasses the owner check) are not caught by the no-overwrite guard, and media info of files uploaded through a share is extracted as the owner, on the owner's path (`pkg/filemanager/manager/mediameta.go`).
 - Frontend: `patches/frontend/0001-share-allow-upload.patch`, applied to the `assets` submodule at build time.
 
 Known limit: an already-open share page may keep its upload rights for up to 5 minutes (`ContextHintTTL`) after the toggle is turned off.
+
+## Automatic updates
+
+`.github/workflows/better.yml` runs every day, on every push to `master`, and by hand (Actions → "Update and build cloudreve-better" → Run workflow):
+
+1. If Cloudreve published a newer release and its official Docker image exists, it merges that release into `master`.
+2. It runs the Go tests, builds the image and runs the end-to-end tests (`better/run-e2e.sh`).
+3. Only if all of that passes, it pushes the merge, publishes `ghcr.io/creatikaa/cloudreve-better:<version>` (plus `<version>-<commit>` and `latest`) and opens an issue saying the version is ready.
+
+If any step fails, nothing is pushed or published and an issue reports it. Deploying stays manual: on the server, `update-cloudreve.sh [version]` backs up the database, switches the image and checks the result.
+
+The workflow cannot push a merge that changes files under `.github/workflows` (GitHub forbids it to the workflow's own token). If upstream ever adds workflows, merge that release by hand as below.
 
 ## Build
 
@@ -31,28 +45,40 @@ Only Docker is needed:
 git submodule update --init assets
 docker build -f Dockerfile.better \
   --build-arg VERSION=4.20.0 --build-arg COMMIT=$(git rev-parse --short HEAD) \
-  -t cloudreve-better:4.20.0-share .
+  -t cloudreve-better:4.20.0 .
 ```
 
-`VERSION` must be the upstream release the branch is based on: the server refuses a frontend whose version differs from its own.
+`VERSION` must be the upstream release the branch is based on: the server refuses a frontend whose version differs from its own, and the runtime is the official `cloudreve/cloudreve:<VERSION>` image with only the server binary replaced.
 
-Tests (from the repo root; the server embeds the frontend, so an empty placeholder is needed to compile):
+## Tests
+
+Go tests (from the repo root; the server embeds the frontend, so an empty placeholder is needed to compile):
 
 ```sh
 [ -f application/statics/assets.zip ] || : > application/statics/assets.zip
 docker run --rm -e GOFLAGS=-buildvcs=false -v "$PWD":/src -w /src golang:1.26 \
-  go test ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/...
+  go test ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/... ./service/share/...
 ```
 
-## Updating from upstream
+End-to-end tests of a built image, on a throwaway instance with Redis that is removed afterwards (needs Docker, curl and Python 3):
 
 ```sh
-git fetch upstream --tags
-git rebase <new upstream tag>          # e.g. 4.21.0
+better/run-e2e.sh cloudreve-better:4.20.0 4.20.0
+```
+
+They sign up an owner and a friend, then check uploads, folders, renaming, thumbnails and media info through a share, and everything that must stay forbidden (overwrite, delete, move, the shared folder itself, shares with uploads off, single-file shares, anonymous visitors). Never point `better/e2e.py` at a real instance.
+
+## Updating by hand
+
+When the workflow reports a failed merge or failed tests:
+
+```sh
+git fetch --no-recurse-submodules upstream --tags
+git merge <new upstream tag>           # e.g. 4.21.0; fix conflicts if any
 git submodule update --init assets     # moves assets to the commit upstream pins
 git -C assets apply --check ../patches/frontend/*.patch   # must succeed
 ```
 
 If the frontend patch no longer applies, apply it by hand in `assets/`, fix the conflicts, and regenerate it with `git -C assets diff > patches/frontend/0001-share-allow-upload.patch`, then `git -C assets checkout .`.
 
-Run the tests, then rebuild with the new `VERSION`. Upstream releases include security fixes, so don't fall far behind.
+Run the tests, then push to `master`: the workflow builds, tests and publishes. Upstream releases include security fixes, so don't fall far behind.

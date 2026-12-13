@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/ent/task"
@@ -185,7 +186,24 @@ func (m *manager) mediaMetaForNewEntity(ctx context.Context, session *fs.UploadS
 			return
 		}
 
-		mediaMetaTask, err := NewMediaMetaTask(ctx, session.Props.Uri, session.EntityID, m.user)
+		uri, creator := session.Props.Uri, m.user
+		if uri.FileSystem() == constants.FileSystemShare {
+			// Uploaded through a share by someone other than its owner, who can't write
+			// metadata there: extract and save it as the owner, on the owner's own path.
+			file, err := m.fs.Get(ctx, uri)
+			if err != nil {
+				m.l.Warning("Failed to get file uploaded through share for media meta: %s", err)
+				return
+			}
+
+			if owner := file.Owner(); owner != nil && owner.ID != m.user.ID {
+				if ownerUri := file.Uri(true); ownerUri != nil {
+					uri, creator = ownerUri, owner
+				}
+			}
+		}
+
+		mediaMetaTask, err := NewMediaMetaTask(ctx, uri, session.EntityID, creator)
 		if err != nil {
 			m.l.Warning("Failed to create media meta task: %s", err)
 			return

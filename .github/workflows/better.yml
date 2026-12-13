@@ -1,0 +1,190 @@
+# Keeps cloudreve-better up to date with Cloudreve, semi-automatically.
+#
+# Every day, and on every push to master:
+#   1. If Cloudreve published a newer release (and its official Docker image exists),
+#      merge that release into master.
+#   2. Run the Go tests, build the image (Dockerfile.better) and run the end-to-end
+#      tests (better/run-e2e.sh) against it.
+#   3. Only if everything passed: push the merge to master, publish
+#      ghcr.io/creatikaa/cloudreve-better:<version>, and open an issue saying the new
+#      version is ready. Deploying it on the server stays a manual step.
+# If anything fails, nothing is pushed or published and an issue says so.
+name: Update and build cloudreve-better
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: Rebuild and publish even if an image for this commit exists
+        type: boolean
+        default: false
+  push:
+    branches: [master]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: write
+  packages: write
+  issues: write
+
+concurrency:
+  group: cloudreve-better
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/creatikaa/cloudreve-better
+  UPSTREAM: https://github.com/cloudreve/cloudreve.git
+  NOTIFY: "@CreaTikaa"
+
+jobs:
+  update-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+
+      - name: Find the current and latest Cloudreve releases
+        id: v
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --quiet --no-recurse-submodules "$UPSTREAM" 'refs/tags/*:refs/tags/*'
+          releases() { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V; }
+          current=$(git tag --merged HEAD | releases | tail -1)
+          latest=$(git tag | releases | tail -1)
+          echo "Based on Cloudreve $current; latest release is $latest"
+          update=false
+          if [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -1)" = "$latest" ]; then
+            if docker manifest inspect "cloudreve/cloudreve:$latest" >/dev/null 2>&1; then
+              update=true
+            else
+              echo "::notice::Cloudreve $latest is tagged but its official image is not published yet; trying again next run."
+            fi
+          fi
+          version=$current
+          [ "$update" = true ] && version=$latest
+          {
+            echo "current=$current"
+            echo "version=$version"
+            echo "update=$update"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Merge Cloudreve ${{ steps.v.outputs.version }}
+        if: steps.v.outputs.update == 'true'
+        run: git merge --no-edit -m "Merge Cloudreve ${{ steps.v.outputs.version }}" "${{ steps.v.outputs.version }}"
+
+      - name: Decide whether to build
+        id: need
+        run: |
+          sha=$(git rev-parse --short HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          build=true
+          if [ "${{ steps.v.outputs.update }}" != true ] && [ "${{ github.event_name }}" = schedule ] \
+             && docker manifest inspect "$IMAGE:${{ steps.v.outputs.version }}-$sha" >/dev/null 2>&1; then
+            build=false
+            echo "Image for ${{ steps.v.outputs.version }}-$sha already published; nothing to do."
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the frontend
+        if: steps.need.outputs.build == 'true'
+        run: git submodule update --init assets
+
+      - uses: actions/setup-go@v5
+        if: steps.need.outputs.build == 'true'
+        with:
+          go-version-file: go.mod
+
+      - name: Go tests
+        if: steps.need.outputs.build == 'true'
+        # Only the packages this fork touches: upstream has unrelated failing tests elsewhere.
+        # The server embeds the frontend, so an empty placeholder is needed to compile.
+        run: |
+          [ -f application/statics/assets.zip ] || : > application/statics/assets.zip
+          go test ./pkg/filemanager/fs/dbfs/... ./pkg/filemanager/manager/... ./service/explorer/... ./service/share/...
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.need.outputs.build == 'true'
+
+      - name: Build the image
+        if: steps.need.outputs.build == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.better
+          build-args: |
+            VERSION=${{ steps.v.outputs.version }}
+            COMMIT=${{ steps.need.outputs.sha }}
+          tags: cloudreve-better:ci
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: End-to-end tests
+        if: steps.need.outputs.build == 'true'
+        run: better/run-e2e.sh cloudreve-better:ci "${{ steps.v.outputs.version }}"
+
+      - name: Push the merge to master
+        if: steps.need.outputs.build == 'true' && steps.v.outputs.update == 'true'
+        run: git push origin HEAD:master
+
+      - name: Publish the image
+        if: steps.need.outputs.build == 'true'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for tag in "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.version }}-${{ steps.need.outputs.sha }}" latest; do
+            docker tag cloudreve-better:ci "$IMAGE:$tag"
+            docker push --quiet "$IMAGE:$tag"
+          done
+
+      - name: Say a new version is ready
+        if: steps.need.outputs.build == 'true' && steps.v.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+          CURRENT: ${{ steps.v.outputs.current }}
+          SHA: ${{ steps.need.outputs.sha }}
+        run: |
+          cat > body.md <<EOF
+          $NOTIFY Cloudreve $VERSION was merged into cloudreve-better (from $CURRENT). The Go and end-to-end tests passed, and the image is published:
+
+          \`$IMAGE:$VERSION\` (also \`$IMAGE:$VERSION-$SHA\`)
+
+          - What's new upstream: https://github.com/cloudreve/cloudreve/releases/tag/$VERSION
+          - To deploy, run on the server: \`update-cloudreve.sh $VERSION\` (it backs up the database first). The server keeps running the current version until then.
+          - Build log: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Close this issue once deployed.
+          EOF
+          gh issue create --title "cloudreve-better $VERSION is ready to deploy" --body-file body.md
+
+      - name: Say the update or build failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+          UPDATE: ${{ steps.v.outputs.update }}
+        run: |
+          if [ "$UPDATE" = true ]; then
+            title="Automatic update to Cloudreve $VERSION failed"
+          else
+            title="cloudreve-better build failed"
+          fi
+          if gh issue list --state open --search "in:title \"$title\"" --json title --jq '.[].title' | grep -qxF "$title"; then
+            echo "An open issue already reports this."; exit 0
+          fi
+          cat > body.md <<EOF
+          $NOTIFY nothing was pushed or published: the server keeps running its current version.
+
+          - Log (look for the first red step): ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          - A failed merge means Cloudreve changed code this fork also changes; a failed test means the feature would have broken. Either needs a manual fix (see "Updating by hand" in BETTER.md), then push to master to rebuild.
+          EOF
+          gh issue create --title "$title" --body-file body.md
