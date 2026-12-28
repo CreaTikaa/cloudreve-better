@@ -1,0 +1,69 @@
+diff --git a/public/locales/en-US/dashboard.json b/public/locales/en-US/dashboard.json
+index 3badfda..afd989b 100644
+--- a/public/locales/en-US/dashboard.json
++++ b/public/locales/en-US/dashboard.json
+@@ -1032,6 +1032,8 @@
+       "minute": "Minute",
+       "second": "Second",
+       "path": "The initial path while user uploads the file",
++      "ownerUid": "User ID of the owner of the folder uploaded to",
++      "ownerPath": "The path in the owner's own files, also when someone else uploads through a share",
+       "blobPath": "The complete path of file Blob",
+       "blobName": "File Blob name",
+       "blobNameNoext": "File Blob name without ext"
+diff --git a/public/locales/fr-FR/dashboard.json b/public/locales/fr-FR/dashboard.json
+index bc7f251..3834625 100644
+--- a/public/locales/fr-FR/dashboard.json
++++ b/public/locales/fr-FR/dashboard.json
+@@ -1031,6 +1031,8 @@
+       "minute": "Minute",
+       "second": "Seconde",
+       "path": "Le chemin initial lors de l'upload du fichier par l'utilisateur",
++      "ownerUid": "ID du propriétaire du dossier de destination",
++      "ownerPath": "Le chemin dans les fichiers du propriétaire, même si quelqu'un d'autre envoie le fichier via un partage",
+       "blobPath": "Le chemin complet du fichier Blob",
+       "blobName": "Le nom du fichier Blob",
+       "blobNameNoext": "Nom du fichier Blob sans extension"
+diff --git a/src/component/Admin/StoragePolicy/EditStoragePolicy/FormSections/StorageAndUploadSection.tsx b/src/component/Admin/StoragePolicy/EditStoragePolicy/FormSections/StorageAndUploadSection.tsx
+index 6706871..e42668b 100644
+--- a/src/component/Admin/StoragePolicy/EditStoragePolicy/FormSections/StorageAndUploadSection.tsx
++++ b/src/component/Admin/StoragePolicy/EditStoragePolicy/FormSections/StorageAndUploadSection.tsx
+@@ -20,7 +20,7 @@ import { NoMarginHelperText, SettingSection, SettingSectionContent } from "../..
+ import { PolicyPropsMap } from "../../StoragePolicySetting";
+ import { TrafficDiagram } from "../../TrafficDiagram";
+ import { StoragePolicySettingContext } from "../StoragePolicySettingWrapper";
+-import { fileMagicVars, pathMagicVars } from "./magicVars";
++import { fileMagicVars, storagePathMagicVars } from "./magicVars";
+ 
+ const StorageAndUploadSection = () => {
+   const { t } = useTranslation("dashboard");
+@@ -429,7 +429,7 @@ const StorageAndUploadSection = () => {
+       <MagicVarDialog
+         open={magicVarDialogOpen}
+         onClose={() => setMagicVarDialogOpen(false)}
+-        vars={dialogType === "path" ? pathMagicVars : fileMagicVars}
++        vars={dialogType === "path" ? storagePathMagicVars : fileMagicVars}
+       />
+     </SettingSection>
+   );
+diff --git a/src/component/Admin/StoragePolicy/EditStoragePolicy/FormSections/magicVars.ts b/src/component/Admin/StoragePolicy/EditStoragePolicy/FormSections/magicVars.ts
+index 118f97d..ed73968 100644
+--- a/src/component/Admin/StoragePolicy/EditStoragePolicy/FormSections/magicVars.ts
++++ b/src/component/Admin/StoragePolicy/EditStoragePolicy/FormSections/magicVars.ts
+@@ -29,7 +29,15 @@ export const pathMagicVars: MagicVar[] = [
+   { name: "{path}", value: "policy.magicVar.path", example: "/path/to/" },
+ ];
+ 
+-export const fileMagicVars: MagicVar[] = [...commonMagicVars];
++const ownerUidMagicVar: MagicVar = { name: "{owner_uid}", value: "policy.magicVar.ownerUid", example: "1" };
++
++export const fileMagicVars: MagicVar[] = [...commonMagicVars, ownerUidMagicVar];
++
++export const storagePathMagicVars: MagicVar[] = [
++  ...pathMagicVars,
++  ownerUidMagicVar,
++  { name: "{owner_path}", value: "policy.magicVar.ownerPath", example: "/path/to/" },
++];
+ 
+ export const thumbnailMagicVars: MagicVar[] = [
+   ...pathMagicVars,

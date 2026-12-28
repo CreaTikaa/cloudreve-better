@@ -33,6 +33,7 @@ results = []
 def check(name, cond, extra=""):
     results.append(bool(cond))
     print(("PASS " if cond else "FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
+    return bool(cond)
 
 
 def req(method, path, body=None, token=None, raw=None, ctype="application/json"):
@@ -189,6 +190,23 @@ check("friend cannot upload into a single-file share", upload(f"{F}/x.txt", frie
 check("anonymous visitor cannot upload", upload(f"{S}/anon.txt", None, policy=spol) != 0)
 check("anonymous visitor cannot rename", rename(f"{S}/b.txt", "anon.txt", None)["code"] != 0)
 check("nothing anonymous reached the owner", "anon.txt" not in names(f"{MY}/Rewind", owner))
+
+# ---------------------------------------------------------------- storage path variables
+# The owner is the instance's first user, hence its admin. better/run-e2e.sh checks
+# where these files are on disk.
+pol = req("GET", "/admin/policy/1", token=owner)
+if check("admin reads the storage policy", pol["code"] == 0, pol):
+    rule = pol["data"]["dir_name_rule"]
+    pol["data"]["dir_name_rule"] = "owner-vars/{owner_uid}/{owner_path}"
+    r = req("PUT", "/admin/policy/1", {"policy": pol["data"]}, owner)
+    check("admin sets a storage path with {owner_path}", r["code"] == 0, r)
+    check("owner uploads with {owner_path}", upload(f"{MY}/Rewind/Deadlock/Deep/v-owner.txt", owner, policy=policy) == 0)
+    check("friend uploads with {owner_path}", upload(f"{S}/Deadlock/Deep/v-friend.txt", friend, policy=spol) == 0)
+    check("friend uploads into a new folder with {owner_path}",
+          upload(f"{S}/New/Sub/v-new.txt", friend, policy=spol) == 0)
+    pol["data"]["dir_name_rule"] = rule
+    r = req("PUT", "/admin/policy/1", {"policy": pol["data"]}, owner)
+    check("admin restores the storage path", r["code"] == 0, r)
 
 # ---------------------------------------------------------------- thumbnails and media info
 if args.media:

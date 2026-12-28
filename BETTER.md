@@ -25,6 +25,25 @@ How it works:
 
 Known limit: an already-open share page may keep its upload rights for up to 5 minutes (`ContextHintTTL`) after the toggle is turned off.
 
+### Storage paths that follow the owner's folders
+
+Two more variables for a storage policy's paths (Admin → Storage policy → edit → storage path), next to upstream's `{path}` and `{uid}`:
+
+| Variable | Value |
+|---|---|
+| `{owner_path}` | the folder's path in its **owner's** files (storage path only) |
+| `{owner_uid}` | the owner's user ID |
+
+They matter when someone uploads through a share: `{path}` is relative to the shared folder and `{uid}` is the uploader, so one Cloudreve folder ends up spread over several folders on disk. With a storage path such as `/your/disk/{owner_path}`, a new top-level folder `Videos` is stored in `/your/disk/Videos/`, whoever uploads to it. In Docker, mount that disk into the container first.
+
+Good to know:
+
+- Nothing changes until a storage policy uses them, and only new uploads are affected.
+- The folder on disk is created with the first file. Renaming or moving a folder in Cloudreve does not rename it on disk (same as upstream).
+- The official image leaves these two variables as plain text in the path: remove them from the policies before going back to it.
+
+How it works: `generateSavePath()` in `pkg/filemanager/fs/dbfs/dbfs.go`; variable list in the admin page: `patches/frontend/0002-owner-path-variables.patch`.
+
 ## Automatic updates
 
 `.github/workflows/better.yml` runs every day, on every push to `master`, and by hand (Actions → "Update and build cloudreve-better" → Run workflow):
@@ -79,6 +98,6 @@ git submodule update --init assets     # moves assets to the commit upstream pin
 git -C assets apply --check ../patches/frontend/*.patch   # must succeed
 ```
 
-If the frontend patch no longer applies, apply it by hand in `assets/`, fix the conflicts, and regenerate it with `git -C assets diff > patches/frontend/0001-share-allow-upload.patch`, then `git -C assets checkout .`.
+If the frontend patch no longer applies, apply it by hand in `assets/`, fix the conflicts, and regenerate it with `git -C assets diff > patches/frontend/<the patch>` (one patch applied at a time), then `git -C assets checkout .`.
 
 Run the tests, then push to `master`: the workflow builds, tests and publishes. Upstream releases include security fixes, so don't fall far behind.

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"sync"
 	"time"
 
@@ -810,11 +812,27 @@ func (f *DBFS) navigatorId(path *fs.URI) string {
 	}
 }
 
+// magicVarPattern matches the same "{...}" variables as util.ReplaceMagicVar.
+var magicVarPattern = regexp.MustCompile(`\{[^{}]+\}`)
+
 // generateSavePath generates the physical save path for the upload request.
-func generateSavePath(policy *ent.StoragePolicy, req *fs.UploadRequest, user *ent.User) string {
+//
+// ownerUri is the target file seen from its owner's file system. It only differs from
+// req.Props.Uri when someone else uploads, e.g. through a share: {path} is then relative
+// to the share, while {owner_path} is where the file sits in the owner's own files.
+func generateSavePath(policy *ent.StoragePolicy, req *fs.UploadRequest, user *ent.User, ownerUri *fs.URI, ownerID int) string {
 	currentTime := time.Now()
 	dynamicReplace := func(rule string, pathAvailable bool) string {
-		return util.ReplaceMagicVar(rule, fs.Separator, pathAvailable, false, currentTime, user.ID, req.Props.Uri.Name(), req.Props.Uri.Dir(), "")
+		// One variable at a time, so that a replaced value is never expanded again.
+		return magicVarPattern.ReplaceAllStringFunc(rule, func(match string) string {
+			switch {
+			case match == "{owner_uid}":
+				return strconv.Itoa(ownerID)
+			case match == "{owner_path}" && pathAvailable:
+				return ownerUri.Dir() + fs.Separator
+			}
+			return util.ReplaceMagicVar(match, fs.Separator, pathAvailable, false, currentTime, user.ID, req.Props.Uri.Name(), req.Props.Uri.Dir(), "")
+		})
 	}
 
 	dirRule := policy.DirNameRule

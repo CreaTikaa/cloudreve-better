@@ -51,6 +51,15 @@ docker cp -q "$NAME:/tmp/pic.jpg" "$MEDIA/pic.jpg"
 status=0
 python3 -I "$HERE/e2e.py" "http://127.0.0.1:$PORT" --media "$MEDIA" || status=1
 
+# Files uploaded with {owner_path} sit in the owner's folder, whoever sent them.
+for f in "1/Rewind/Deadlock/Deep/*v-owner.txt" "1/Rewind/Deadlock/Deep/*v-friend.txt" "1/Rewind/New/Sub/*v-new.txt"; do
+  if docker exec "$NAME" sh -c "ls /cloudreve/owner-vars/$f" >/dev/null 2>&1; then
+    echo "PASS on disk: owner-vars/$f"
+  else
+    echo "FAIL not on disk: owner-vars/$f"; status=1
+  fi
+done
+
 errors=$(docker logs "$NAME" 2>&1 | grep -E '\[Error\]|panic' || true)
 if [ -n "$errors" ]; then
   echo "FAIL the server logged errors:"; echo "$errors" | head -20
