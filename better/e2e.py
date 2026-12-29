@@ -12,11 +12,13 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from html import unescape
 
 # Navigator capability bits (pkg/filemanager/fs/dbfs/navigator.go)
 CAP_CREATE, CAP_RENAME, CAP_UPLOAD, CAP_DOWNLOAD, CAP_LIST = 0, 1, 6, 7, 9
@@ -46,6 +48,19 @@ def req(method, path, body=None, token=None, raw=None, ctype="application/json")
         return json.loads(urllib.request.urlopen(r, timeout=60).read())
     except urllib.error.HTTPError as e:
         return {"code": e.code, "msg": e.read()[:300].decode(errors="replace")}
+
+
+def fetch(path, ua="Mozilla/5.0", **headers):
+    """GET a page or file outside the API: (status, headers, body). Doesn't follow redirects."""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    r = urllib.request.Request(args.base.rstrip("/") + path, headers={"User-Agent": ua, **headers})
+    try:
+        res = urllib.request.build_opener(NoRedirect).open(r, timeout=60)
+        return res.status, res.headers, res.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
 
 
 def login(email):
@@ -112,7 +127,7 @@ def capacity(token):
 
 def share(uri, token, **opts):
     res = req("PUT", "/share", dict(uri=uri, **opts), token)
-    sid = res["data"].rstrip("/").split("/")[-1]
+    sid = urllib.parse.urlparse(res["data"]).path.split("/")[2]  # /s/<id>[/<password>]
     return sid, f"cloudreve://{sid}@share"
 
 
@@ -289,6 +304,32 @@ check("turned off: friend can no longer move", move([f"{M}/m1.txt"], f"{M}/Sub",
       and "m1.txt" in names(OM, owner))
 check("turned off: friend can still upload", upload(f"{M}/later.txt", friend, policy=spol) == 0)
 
+# ---------------------------------------------------------------- who deleted, who uploaded
+def file_info(uri, token):
+    return req("GET", "/file/info?" + urllib.parse.urlencode({"uri": uri, "extended": "true"}), token=token)["data"]
+
+
+me = {t: req("GET", "/user/me", token=t)["data"]["id"] for t in (owner, friend)}
+req("POST", f"/share/{mid}", {"uri": OM, "allow_upload": True, "allow_manage": True}, owner)
+upload(f"{M}/by-friend.txt", friend, policy=spol)
+upload(f"{OM}/by-owner.txt", owner, policy=policy)
+for name, who in (("by-friend.txt", friend), ("by-owner.txt", owner)):
+    f = file_info(f"{OM}/{name}", owner)
+    e = [e for e in f["extended_info"]["entities"] if e["id"] == f["primary_entity"]]
+    check(f"owner sees who uploaded {name}", e and e[0].get("created_by", {}).get("id") == me[who], f)
+delete([f"{M}/by-friend.txt"], friend)
+delete([f"{OM}/by-owner.txt"], owner)
+meta = {urllib.parse.unquote(urllib.parse.urlparse(f["metadata"]["sys:restore_uri"]).path): f["metadata"]
+        for f in ls("cloudreve://trash", owner)["data"]["files"]}
+check("the trash tells the friend deleted it", meta["/Managed/by-friend.txt"].get("sys:deleted_by") == me[friend], meta)
+check("the trash tells the owner deleted it", meta["/Managed/by-owner.txt"].get("sys:deleted_by") == me[owner], meta)
+req("POST", "/file/restore", {"uris": [trash(owner)["/Managed/by-friend.txt"]]}, owner)
+f = file_info(f"{OM}/by-friend.txt", owner)
+check("a restored file no longer says who deleted it", not [k for k in f.get("metadata") or {} if k.startswith("sys:")], f)
+r = req("PATCH", "/file/metadata", {"uris": [f"{OM}/by-friend.txt"],
+                                    "patches": [{"key": "sys:deleted_by", "value": me[friend]}]}, owner)
+check("nobody can write who deleted a file", r["code"] != 0, r)
+
 # ---------------------------------------------------------------- storage path variables
 # The owner is the instance's first user, hence its admin. better/run-e2e.sh checks
 # where these files are on disk.
@@ -320,6 +361,48 @@ if args.media:
         {"uri": f"{MY}/Rewind/Deadlock/clip.mp4", "extended": "true"}), token=owner)["data"]
     meta = [k for k in (info.get("metadata") or {}) if k.startswith("stream:")]
     check("media info of the friend's video is saved", len(meta) > 0)
+
+# ---------------------------------------------------------------- link previews (Discord and others)
+BOT = "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"
+
+
+def og(link, prop, ua=BOT):
+    """The path and query of a preview page's tag, or None."""
+    html = fetch(link, ua)[2].decode()
+    m = re.search(r'<meta property="%s" content="([^"]*)"' % re.escape(prop), html)
+    if not m:
+        return None
+    u = urllib.parse.urlparse(unescape(m.group(1)))
+    return u.path + ("?" + u.query if u.query else "") if u.scheme.startswith("http") else m.group(1)
+
+
+pw = "secret123"
+if args.media:
+    clip = f"{MY}/Rewind/Deadlock/clip.mp4"
+    vid, _ = share(clip, owner)
+    lid, _ = share(clip, owner, is_private=True, password=pw)
+    img = og(f"/s/{vid}", "og:image")
+    check("preview image is under the share link", img and img.startswith(f"/s/{vid}/preview/image?sign="), img)
+    code, h, body = fetch(img, "anything")
+    check("preview image is the clip's thumbnail", code == 200 and h["Content-Type"].startswith("image/")
+          and body[:2] in (b"\xff\xd8", b"\x89P", b"RI"), (code, dict(h)))
+    icon = fetch(og(f"/s/{sid}", "og:image"))
+    check("a folder's preview image is the site icon", icon[0] == 200 and icon[2][:4] == b"\x89PNG" and icon[2] != body, icon[:2])
+    code, h, zipped = fetch(img, "x", **{"Accept-Encoding": "gzip"})
+    check("preview images aren't compressed again", code == 200 and not h.get("Content-Encoding") and zipped == body)
+
+    path, sign = img.split("?")
+    check("no preview image without its signature", fetch(path)[0] == 403 and fetch(path + "?sign=x:0")[0] == 403)
+    check("a signature only works for its own share", fetch(f"/s/{sid}/preview/image?{sign}")[0] == 403)
+    locked = og(f"/s/{lid}", "og:image")
+    check("without the password, the image is only the site icon", fetch(locked)[2] == icon[2])
+    open_ = og(f"/s/{lid}/{pw}", "og:image")
+    check("with the password in the link, it's the thumbnail", fetch(open_)[2] == body, open_)
+    check("a wrong password only gives the site icon", fetch(og(f"/s/{lid}/wrong", "og:image"))[2] == icon[2])
+    check("a visitor's browser is still redirected", fetch(f"/s/{vid}")[0] == 302 and fetch(f"/s/{lid}/{pw}")[0] == 302)
+    req("DELETE", f"/share/{vid}", token=owner)
+    check("once the share is deleted, its preview is gone", fetch(img)[0] == 404)
+check("a preview of an unknown share says so", "Invalid Link" in fetch("/s/zzzzzz", BOT)[2].decode())
 
 print(f"{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"net/url"
 	"strings"
 
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
@@ -32,6 +31,7 @@ type ogData struct {
 	ImageURL    string
 	ShareURL    string
 	RedirectURL string
+	Card        string
 }
 
 const ogHTMLTemplate = `<!DOCTYPE html>
@@ -40,14 +40,18 @@ const ogHTMLTemplate = `<!DOCTYPE html>
     <meta charset="utf-8">
     <meta property="og:title" content="{{.Title}}">
     <meta property="og:description" content="{{.Description}}">
+    {{- if .ImageURL}}
     <meta property="og:image" content="{{.ImageURL}}">
+    {{- end}}
     <meta property="og:url" content="{{.ShareURL}}">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="{{.SiteName}}">
-    <meta name="twitter:card" content="summary">
+    <meta name="twitter:card" content="{{.Card}}">
     <meta name="twitter:title" content="{{.Title}}">
     <meta name="twitter:description" content="{{.Description}}">
+    {{- if .ImageURL}}
     <meta name="twitter:image" content="{{.ImageURL}}">
+    {{- end}}
     <title>{{.Title}} - {{.SiteName}}</title>
 </head>
 <body>
@@ -83,6 +87,11 @@ func isSocialMediaBot(ua string) bool {
 // SharePreview 为社交媒体爬虫渲染OG预览页面
 func SharePreview(dep dependency.Dep) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if req, ok := parsePreviewMediaPath(c.Request.URL.Path); ok {
+			servePreviewMedia(c, dep, req)
+			return
+		}
+
 		if !isSocialMediaBot(c.GetHeader("User-Agent")) {
 			c.Next()
 			return
@@ -129,7 +138,6 @@ func extractShareParams(c *gin.Context) (id, password string) {
 func renderShareOGPage(c *gin.Context, dep dependency.Dep, id, password string) string {
 	settings := dep.SettingProvider()
 	siteBasic := settings.SiteBasic(c)
-	pwa := settings.PWA(c)
 	base := settings.SiteURL(c)
 
 	data := &ogData{
@@ -138,12 +146,13 @@ func renderShareOGPage(c *gin.Context, dep dependency.Dep, id, password string) 
 		Description: siteBasic.Description,
 		ShareURL:    routes.MasterShareUrl(base, id, password).String(),
 		RedirectURL: routes.MasterShareLongUrl(id, password).String(),
+		Card:        "summary",
 	}
 
-	if pwa.LargeIcon != "" {
-		data.ImageURL = resolveURL(base, pwa.LargeIcon)
-	} else if pwa.MediumIcon != "" {
-		data.ImageURL = resolveURL(base, pwa.MediumIcon)
+	if icon := siteIcon(c, dep); isAbsoluteURL(icon) {
+		data.ImageURL = icon
+	} else {
+		data.ImageURL = signedPreviewMediaURL(c, dep, base, id, password, previewKindImage)
 	}
 
 	shareID, err := dep.HashIDEncoder().Decode(id, hashid.ShareID)
@@ -168,36 +177,14 @@ func renderShareOGPage(c *gin.Context, dep dependency.Dep, id, password string) 
 		data.Description = "Folder"
 	} else if shareInfo.Unlocked {
 		data.Description = formatFileSize(shareInfo.Size)
-		thumbnail, err := loadShareThumbnail(c, id, password, shareInfo)
-		if err == nil {
-			data.ImageURL = thumbnail
+		data.Card = "summary_large_image"
+		if image := signedPreviewMediaURL(c, dep, base, id, password, previewKindImage); image != "" {
+			data.ImageURL = image
 		}
 	}
 
 	data.Description += " · " + shareInfo.Owner.Nickname
 	return renderOGHTML(data)
-}
-
-func loadShareThumbnail(c *gin.Context, shareID, password string, shareInfo *explorer.Share) (string, error) {
-	shareUri, err := fs.NewUriFromString(fs.NewShareUri(shareID, password))
-	if err != nil {
-		return "", fmt.Errorf("failed to construct share uri: %w", err)
-	}
-
-	subService := &explorer.FileThumbService{
-		Uri: shareUri.Join(shareInfo.Name).String(),
-	}
-
-	if err := SetUserCtx(c, 0); err != nil {
-		return "", err
-	}
-
-	res, err := subService.Get(c)
-	if err != nil {
-		return "", err
-	}
-
-	return res.Url, nil
 }
 
 func loadShareForOG(c *gin.Context, shareID int, password string) (*explorer.Share, error) {
@@ -216,24 +203,10 @@ func loadShareForOG(c *gin.Context, shareID int, password string) (*explorer.Sha
 
 func renderOGHTML(data *ogData) string {
 	var buf bytes.Buffer
-	if err := ogTemplate.Execute(&buf, map[string]string{
-		"SiteName":    data.SiteName,
-		"Title":       data.Title,
-		"Description": data.Description,
-		"ImageURL":    data.ImageURL,
-		"ShareURL":    data.ShareURL,
-		"RedirectURL": data.RedirectURL,
-	}); err != nil {
+	if err := ogTemplate.Execute(&buf, data); err != nil {
 		return ""
 	}
 	return buf.String()
-}
-
-func resolveURL(base *url.URL, path string) string {
-	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
-		return path
-	}
-	return base.ResolveReference(&url.URL{Path: path}).String()
 }
 
 func formatFileSize(size int64) string {
