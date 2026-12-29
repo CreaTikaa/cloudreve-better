@@ -25,12 +25,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type fileEventTestSettings struct{ setting.Provider }
+type fileEventTestSettings struct {
+	setting.Provider
+	delay time.Duration
+}
 
 func (fileEventTestSettings) EventHubMaxOfflineDuration(context.Context) time.Duration {
 	return time.Hour
 }
-func (fileEventTestSettings) EventHubDebounceDelay(context.Context) time.Duration { return time.Hour }
+func (s fileEventTestSettings) EventHubDebounceDelay(context.Context) time.Duration {
+	if s.delay > 0 {
+		return s.delay
+	}
+	return time.Hour
+}
 
 type fileEventFixture struct {
 	fs     *DBFS
@@ -166,4 +174,44 @@ func TestFileEventsPreserveOriginFiltering(t *testing.T) {
 	f.fs.emitFileCreated(context.Background(), file)
 	require.Len(t, ownerSub.Buffer(), 1)
 	require.Len(t, viewerSub.Buffer(), 2)
+}
+
+func TestLivePagesOnlyFollowTheirFolder(t *testing.T) {
+	f := newFileEventFixture(t)
+	hub := eventhub.NewEventHub(f.users, inventory.NewFsEventClient(f.client, conf.SQLiteDB), fileEventTestSettings{delay: 20 * time.Millisecond})
+	t.Cleanup(hub.Close)
+	f.fs.eventHub = hub
+	ctx := context.WithValue(context.Background(), inventory.UserCtx{}, f.owner)
+
+	sub := newFile(f.root, &ent.File{ID: 101, Name: "sub", OwnerID: f.owner.ID, Type: int(types.FileTypeFolder)})
+	direct := newFile(f.root, &ent.File{ID: 102, Name: "direct.txt", OwnerID: f.owner.ID})
+	deep := newFile(sub, &ent.File{ID: 103, Name: "deep.txt", OwnerID: f.owner.ID})
+
+	page, leave, err := hub.SubscribeLive(ctx, f.root.Model.ID, uuid.Must(uuid.NewV4()).String())
+	require.NoError(t, err)
+	defer leave()
+	subPage, leaveSub, err := hub.SubscribeLive(ctx, sub.Model.ID, uuid.Must(uuid.NewV4()).String())
+	require.NoError(t, err)
+	defer leaveSub()
+
+	got := func(ch <-chan *eventhub.Event) bool {
+		select {
+		case <-ch:
+			return true
+		case <-time.After(150 * time.Millisecond):
+			return false
+		}
+	}
+
+	f.fs.emitFileCreated(ctx, deep)
+	require.True(t, got(subPage))
+	require.False(t, got(page), "not for what's inside a subfolder")
+	f.fs.emitFileModified(ctx, direct)
+	require.True(t, got(page))
+	require.False(t, got(subPage))
+	f.fs.emitThumbnailSaved(ctx, direct)
+	require.False(t, got(page), "not for thumbnails")
+	f.fs.emitFileMoved(ctx, direct, sub)
+	require.True(t, got(page))
+	require.True(t, got(subPage))
 }

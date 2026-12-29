@@ -20,6 +20,9 @@ type (
 		// Buffered events will be kept for when the subscriber reconnects.
 		// Subscribers that remain offline for more than 14 days will be permanently removed.
 		Unsubscribe(ctx context.Context, topic int, id string)
+		// SubscribeLive registers an open web page for a topic, until the returned function
+		// is called. It only receives EventTypeChanged, and nothing is kept while it's away.
+		SubscribeLive(ctx context.Context, topic int, id string) (<-chan *Event, func(), error)
 		// Get subscribers of a topic.
 		GetSubscribers(ctx context.Context, topic int) []Subscriber
 		// Close shuts down the event hub and disconnects all subscribers.
@@ -35,6 +38,7 @@ const (
 type eventHub struct {
 	mu            sync.RWMutex
 	topics        map[int]map[string]*subscriber
+	live          map[int]map[*liveSubscriber]struct{}
 	userClient    inventory.UserClient
 	fsEventClient inventory.FsEventClient
 	settings      setting.Provider
@@ -46,6 +50,7 @@ type eventHub struct {
 func NewEventHub(userClient inventory.UserClient, fsEventClient inventory.FsEventClient, settings setting.Provider) EventHub {
 	e := &eventHub{
 		topics:        make(map[int]map[string]*subscriber),
+		live:          make(map[int]map[*liveSubscriber]struct{}),
 		userClient:    userClient,
 		fsEventClient: fsEventClient,
 		settings:      settings,
@@ -105,8 +110,11 @@ func (e *eventHub) GetSubscribers(ctx context.Context, topic int) []Subscriber {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
-	subs := make([]Subscriber, 0, len(e.topics[topic]))
+	subs := make([]Subscriber, 0, len(e.topics[topic])+len(e.live[topic]))
 	for _, v := range e.topics[topic] {
+		subs = append(subs, v)
+	}
+	for v := range e.live[topic] {
 		subs = append(subs, v)
 	}
 	return subs
@@ -194,6 +202,12 @@ func (e *eventHub) Close() {
 		}
 	}
 	e.topics = nil
+	for _, subs := range e.live {
+		for sub := range subs {
+			sub.close()
+		}
+	}
+	e.live = nil
 
 	e.mu.Unlock()
 

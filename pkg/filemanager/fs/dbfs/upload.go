@@ -381,7 +381,11 @@ func (f *DBFS) CompleteUpload(ctx context.Context, session *fs.UploadSession) (f
 		}
 	}
 
-	f.emitFileModified(ctx, filePrivate)
+	if entityType == types.EntityTypeThumbnail {
+		f.emitThumbnailSaved(ctx, filePrivate)
+	} else {
+		f.emitFileModified(ctx, filePrivate)
+	}
 
 	file, err = f.Get(ctx, session.Props.Uri, WithFileEntities(), WithNotRoot())
 	if err != nil {

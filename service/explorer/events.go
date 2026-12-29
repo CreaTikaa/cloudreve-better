@@ -6,6 +6,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/pkg/auth/requestinfo"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/eventhub"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
@@ -17,9 +18,58 @@ import (
 type (
 	ExplorerEventService struct {
 		Uri string `form:"uri" binding:"required"`
+		// Live is set by the web page: it only gets told that the folder changed, and is
+		// forgotten when it leaves, while other clients get their missed events later.
+		Live bool `form:"live"`
 	}
 	ExplorerEventParamCtx struct{}
 )
+
+// liveEventsMaxDuration is how long a web page stays connected. It then connects again, which
+// checks its session and its access to the folder again.
+const liveEventsMaxDuration = 30 * time.Minute
+
+func setEventStreamHeaders(c *gin.Context) {
+	c.Writer.Header().Set("Content-Type", "text/event-stream")
+	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Connection", "keep-alive")
+	c.Writer.Header().Set("X-Accel-Buffering", "no")
+}
+
+// pushLiveEvents tells an open web page when its folder changes, until it leaves.
+func pushLiveEvents(c *gin.Context, eventHub eventhub.EventHub, folder int, clientID string) error {
+	rx, unsubscribe, err := eventHub.SubscribeLive(c, folder, clientID)
+	if err != nil {
+		return serializer.NewError(serializer.CodeInternalSetting, "Failed to subscribe to events", err)
+	}
+	defer unsubscribe()
+
+	setEventStreamHeaders(c)
+	keepAlive := time.NewTicker(30 * time.Second)
+	defer keepAlive.Stop()
+	end := time.NewTimer(liveEventsMaxDuration)
+	defer end.Stop()
+
+	send := func(name string) bool {
+		c.SSEvent(name, nil)
+		c.Writer.Flush()
+		return c.Errors.Last() == nil
+	}
+
+	for ok := send("subscribed"); ok; {
+		select {
+		case <-c.Request.Context().Done():
+			return nil
+		case <-end.C:
+			return nil
+		case evt, open := <-rx:
+			ok = open && send(string(evt.Type))
+		case <-keepAlive.C:
+			ok = send("keep-alive")
+		}
+	}
+	return nil
+}
 
 func (s *ExplorerEventService) HandleExplorerEventsPush(c *gin.Context) error {
 	dep := dependency.FromContext(c)
@@ -60,18 +110,18 @@ func (s *ExplorerEventService) HandleExplorerEventsPush(c *gin.Context) error {
 		return serializer.NewError(serializer.CodeParamErr, "Invalid client ID", err)
 	}
 
-	// Subscribe
 	eventHub := dep.EventHub()
+	if s.Live {
+		return pushLiveEvents(c, eventHub, parent.ID(), requestInfo.ClientID)
+	}
+
+	// Subscribe
 	rx, resumed, err := eventHub.Subscribe(c, parent.ID(), requestInfo.ClientID)
 	if err != nil {
 		return serializer.NewError(serializer.CodeInternalSetting, "Failed to subscribe to events", err)
 	}
 
-	// SSE Headers
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
+	setEventStreamHeaders(c)
 
 	keepAliveTicker := time.NewTicker(30 * time.Second)
 	defer keepAliveTicker.Stop()

@@ -37,7 +37,7 @@ Limits:
 - Deleted items go to the **owner's trash bin**, where only the owner can restore them, until the owner's group's trash retention expires (7 days by default). Permanent deletion through a share is always refused.
 - Moves stay inside that one share: never to or from the visitor's own files or another share, and never onto an existing name.
 - The shared folder itself cannot be moved, renamed or deleted. Copying is not possible.
-- It applies to everyone logged in who has the link (and its password), not to one chosen user.
+- It applies to everyone logged in who has the link (and its password), unless you choose who (see "Only chosen people").
 
 How it works:
 
@@ -45,6 +45,44 @@ How it works:
 - `share_navigator.go`: `manageAllowed()`; `Capabilities()` then adds `SoftDelete`, but never `DeleteFile` (permanent).
 - `manage.go`: owner checks relaxed in `SoftDelete` and in `MoveOrCopy`, where source and destination must be the same share.
 - Frontend: `canManageInShare()` in `src/util/permission.ts`, part of patch 0001.
+
+### "Allow tags" on shared folders
+
+A third checkbox, **Allow tags** (off by default, works without uploads). Logged-in users who open the link can add tags to the files and folders inside it, and remove them, including the owner's. Every other metadata (icon, colour, custom properties, internal keys) stays refused, and so does the shared folder itself.
+
+`ShareProps.AllowTags`; `tagAllowed()` in `share_navigator.go`; `shareTagAllowed()` in `dbfs.go` is the only exception to the owner check of `PatchMetadata`.
+
+### "Only chosen people" on shared folders
+
+Limits the three options above to up to 50 users of the site. Viewing and downloading don't change: that's still anyone with the link. The list is only visible to the share's owner.
+
+`ShareProps.LimitUsers` and `AllowedUsers`: two fields, so that an empty list means nobody rather than everybody. One check, `contributorAllowed()` in `share_navigator.go`, covers uploads, manage and tags. Frontend for both options: patch 0006.
+
+**Before going back to an older version or to the official image:** versions before this option ignore the list, so "Allow uploads" and "Allow Manage" would be open to every account again. Turn them off on limited shares first. (The official image ignores all of these options.)
+
+### Who uploaded, who deleted
+
+The details panel shows **Uploaded by**, and in the trash bin **Deleted by**, for files that someone else sent or deleted through a share. `SoftDelete` stores the latter as `sys:deleted_by`, removed on restore. Files deleted before this version show nothing. Frontend: patch 0005.
+
+### Next, previous and autoplay in the video player
+
+Buttons and **Shift+N** / **Shift+P**, in the order shown in the folder. The player's settings have "Play next automatically" (on by default, remembered per browser). Frontend only: patch 0004.
+
+### Live refresh
+
+An open folder (yours or a share's) shows what others add, rename, move or delete, about 5 seconds later, for logged-in users. It waits while a video, dialog or menu is open, and offers a button instead when several pages of a big folder are loaded. Tag changes don't trigger it.
+
+- `GET /api/v4/file/events?live=true`: like upstream's event stream for the desktop client, but only says `changed`, only for what's directly in the folder, keeps nothing once the page leaves, and ends after 30 minutes so that access is checked again. See `pkg/filemanager/eventhub/live.go`.
+- The page is connected only while its tab is visible, and sends `X-Cr-Client-Id` with its requests so that it isn't told about its own changes.
+- Uses the same settings as upstream's events (`fs_event_push_enabled`, `fs_event_push_debounce`). Frontend: patch 0007.
+
+### Link previews in chat apps
+
+For Discord and other apps that upstream recognises, the preview's image and video are served under the share link: `/s/<id>[/<password>]/preview/image` and `/preview/video`. A reverse proxy that blocks other countries can then let the preview bot reach `/s/` only.
+
+- The addresses are signed, and the share is checked again on every request (deleted, expired, password).
+- A share of a single `.mp4` or `.webm` file, up to 100 MB, can be played in the chat. Not if the share has a download limit, because previews aren't counted as downloads. A password-protected share needs the password in the link.
+- See `middleware/share_preview_media.go`.
 
 ### Storage paths that follow the owner's folders
 
@@ -101,7 +139,7 @@ Go tests (from the repo root; the server embeds the frontend, so an empty placeh
 ```sh
 [ -f application/statics/assets.zip ] || : > application/statics/assets.zip
 docker run --rm -e GOFLAGS=-buildvcs=false -v "$PWD":/src -w /src golang:1.26 \
-  go test ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/... ./service/share/...
+  go test ./middleware/... ./pkg/filemanager/eventhub/... ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/... ./service/share/...
 ```
 
 End-to-end tests of a built image, on a throwaway instance with Redis that is removed afterwards (needs Docker, curl and Python 3):
@@ -110,7 +148,7 @@ End-to-end tests of a built image, on a throwaway instance with Redis that is re
 better/run-e2e.sh cloudreve-better:4.20.0 4.20.0
 ```
 
-They sign up an owner and a friend, then check uploads, folders, renaming, moving, deleting (and the owner restoring), thumbnails and media info through a share, and everything that must stay forbidden (overwrite, permanent delete, leaving the share, the shared folder itself, shares with the options off, single-file shares, anonymous visitors). Never point `better/e2e.py` at a real instance.
+They sign up an owner, a friend and a third user, then check uploads, folders, renaming, moving, deleting (and the owner restoring), thumbnails and media info through a share, chosen users, tags, link previews, live refresh, and everything that must stay forbidden (overwrite, permanent delete, leaving the share, the shared folder itself, shares with the options off, single-file shares, anonymous visitors). Never point `better/e2e.py` at a real instance.
 
 ## Updating by hand
 
@@ -120,9 +158,12 @@ When the workflow reports a failed merge or failed tests:
 git fetch --no-recurse-submodules upstream --tags
 git merge <new upstream tag>           # e.g. 4.21.0; fix conflicts if any
 git submodule update --init assets     # moves assets to the commit upstream pins
-git -C assets apply --check "$PWD"/patches/frontend/*.patch   # must succeed
+for p in patches/frontend/*.patch; do git -C assets apply "$PWD/$p" || { echo "FAILED: $p"; break; }; done
+git -C assets checkout . && git -C assets clean -fdq src   # back to a clean submodule
 ```
 
-If the frontend patch no longer applies, apply it by hand in `assets/`, fix the conflicts, and regenerate it with `git -C assets diff > patches/frontend/<the patch>` (one patch applied at a time), then `git -C assets checkout .`.
+The patches build on each other, so they are tested by applying them in order.
+
+If one no longer applies: commit the previous ones inside `assets/`, apply it by hand, fix the conflicts, regenerate it with `git -C assets add -N . && git -C assets diff > patches/frontend/<the patch>`, commit, and go on with the next. Then put `assets` back on its commit with `git submodule update --init --force assets`.
 
 Run the tests, then push to `master`: the workflow builds, tests and publishes. Upstream releases include security fixes, so don't fall far behind.

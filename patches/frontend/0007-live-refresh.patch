@@ -1,0 +1,469 @@
+diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
+index 7ef3385..384d1a2 100644
+--- a/public/locales/en-US/application.json
++++ b/public/locales/en-US/application.json
+@@ -347,6 +347,7 @@
+     "delete": "Delete",
+     "moreActions": "More actions",
+     "refresh": "Refresh",
++    "folderChanged": "This folder has changed",
+     "createArchive": "Create archive file",
+     "resetThumbnail": "Reset broken thumbnail",
+     "resetThumbnailRequested": "Thumbnail reset requested.",
+diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
+index c015a98..82d247e 100644
+--- a/public/locales/fr-FR/application.json
++++ b/public/locales/fr-FR/application.json
+@@ -384,6 +384,7 @@
+     "delete": "Supprimer",
+     "moreActions": "Plus d'actions",
+     "refresh": "Actualiser",
++    "folderChanged": "Ce dossier a changé",
+     "createArchive": "Créer un fichier d'archive",
+     "newFolder": "Nouveau dossier",
+     "newFile": "Nouveau fichier",
+diff --git a/src/api/live.ts b/src/api/live.ts
+new file mode 100644
+index 0000000..941698b
+--- /dev/null
++++ b/src/api/live.ts
+@@ -0,0 +1,60 @@
++import { ApiPrefix, clientId, CrHeaders, getAccessToken, ThunkResponse } from "./request.ts";
++
++// The server sends something every 30 seconds
++const silenceTimeout = 75000;
++
++// openLiveEvents calls onEvent with the name of each event of a folder, until the connection
++// ends. EventSource can't send the session, so the stream is read by hand. Resolves to whether
++// connecting again makes sense: not when the server refused.
++export function openLiveEvents(
++  uri: string,
++  signal: AbortSignal,
++  onEvent: (name: string) => void,
++): ThunkResponse<boolean> {
++  return async (dispatch, _getState) => {
++    const silence = new AbortController();
++    const stop = () => silence.abort();
++    signal.addEventListener("abort", stop);
++    let timer: number | undefined;
++    const alive = () => {
++      window.clearTimeout(timer);
++      timer = window.setTimeout(stop, silenceTimeout);
++    };
++
++    try {
++      alive();
++      const token = await dispatch(getAccessToken());
++      if (!token || signal.aborted) {
++        return false;
++      }
++      const resp = await fetch(`${ApiPrefix}/file/events?live=true&uri=${encodeURIComponent(uri)}`, {
++        headers: { Authorization: token, [CrHeaders.client_id]: clientId },
++        cache: "no-store",
++        signal: silence.signal,
++      });
++      if (!resp.headers.get("Content-Type")?.startsWith("text/event-stream") || !resp.body) {
++        // An error page of the proxy is temporary, an answer of Cloudreve isn't
++        return !resp.ok;
++      }
++
++      const reader = resp.body.getReader();
++      const decoder = new TextDecoder();
++      let pending = "";
++      for (;;) {
++        const { done, value } = await reader.read();
++        if (done) {
++          return true;
++        }
++        alive();
++        const lines = (pending + decoder.decode(value, { stream: true })).split("\n");
++        pending = lines.pop() ?? "";
++        lines.filter((l) => l.startsWith("event:")).forEach((l) => onEvent(l.slice("event:".length).trim()));
++      }
++    } catch (e) {
++      return true;
++    } finally {
++      window.clearTimeout(timer);
++      signal.removeEventListener("abort", stop);
++    }
++  };
++}
+diff --git a/src/api/request.ts b/src/api/request.ts
+index bbb91d9..9eb7862 100644
+--- a/src/api/request.ts
++++ b/src/api/request.ts
+@@ -148,9 +148,16 @@ export const Code = {
+ export const CrHeaderPrefix = "X-Cr-";
+ export const CrHeaders = {
+   context_hint: CrHeaderPrefix + "Context-Hint",
++  client_id: CrHeaderPrefix + "Client-Id",
+ };
+ 
+-function getAccessToken(): AppThunk<Promise<string | undefined>> {
++// Identifies this page, so that the server doesn't notify it of its own changes.
++// crypto.randomUUID doesn't exist on plain http addresses.
++export const clientId = "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
++  (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16),
++);
++
++export function getAccessToken(): AppThunk<Promise<string | undefined>> {
+   return async (dispatch, _getState) => {
+     try {
+       const accessToken = await SessionManager.getAccessToken();
+@@ -198,6 +205,7 @@ export function send<T = any>(
+         ...config,
+         headers: {
+           ...config?.headers,
++          [CrHeaders.client_id]: clientId,
+         },
+         url,
+       };
+diff --git a/src/component/FileManager/FileManager.tsx b/src/component/FileManager/FileManager.tsx
+index f0d91f9..b2a88f8 100644
+--- a/src/component/FileManager/FileManager.tsx
++++ b/src/component/FileManager/FileManager.tsx
+@@ -1,6 +1,7 @@
+ import { Box, Stack, useMediaQuery, useTheme } from "@mui/material";
+ import { useEffect } from "react";
+ import { useHotkeys } from "react-hotkeys-hook";
++import useLiveRefresh from "../../hooks/useLiveRefresh.tsx";
+ import useNavigation from "../../hooks/useNavigation.tsx";
+ import { clearSelected } from "../../redux/fileManagerSlice.ts";
+ import { resetDialogs } from "../../redux/globalStateSlice.ts";
+@@ -33,6 +34,7 @@ export const FileManager = ({ index = 0, initialPath, skipRender }: FileManagerP
+   const isTablet = useMediaQuery(theme.breakpoints.down("md"));
+ 
+   useNavigation(index, initialPath);
++  useLiveRefresh(index);
+ 
+   useEffect(() => {
+     if (index == FileManagerIndex.main) {
+diff --git a/src/component/Uploader/Popup/TaskList.tsx b/src/component/Uploader/Popup/TaskList.tsx
+index 8f07002..7f2fdca 100644
+--- a/src/component/Uploader/Popup/TaskList.tsx
++++ b/src/component/Uploader/Popup/TaskList.tsx
+@@ -242,6 +242,7 @@ export default function TaskList({
+         cleanFinished={() => setUploaders((u) => u.filter(filters["ongoing"]))}
+       />
+       <StyledDialog
++        className="upload-task-list"
+         fullScreen={fullScreen}
+         open={open}
+         onClose={close}
+diff --git a/src/hooks/useLiveRefresh.tsx b/src/hooks/useLiveRefresh.tsx
+new file mode 100644
+index 0000000..33896ef
+--- /dev/null
++++ b/src/hooks/useLiveRefresh.tsx
+@@ -0,0 +1,122 @@
++import { Button } from "@mui/material";
++import { closeSnackbar, enqueueSnackbar } from "notistack";
++import { useEffect } from "react";
++import { useTranslation } from "react-i18next";
++import { openLiveEvents } from "../api/live.ts";
++import { FileManagerIndex } from "../component/FileManager/FileManager.tsx";
++import { useAppDispatch, useAppSelector } from "../redux/hooks.ts";
++import { refreshFileList } from "../redux/thunks/filemanager.ts";
++import { canLiveRefresh, LiveRefreshResult, refreshQuietly } from "../redux/thunks/liveRefresh.ts";
++
++const retryLater = 1500;
++const minReconnectDelay = 2000;
++const maxReconnectDelay = 60000;
++// A connection that lasted this long was a good one
++const stableAfter = 20000;
++const noticeKey = "folder-changed";
++
++// Shows what others add, rename or remove in the current folder, without a manual refresh.
++// Connected only while the tab is visible.
++const useLiveRefresh = (index: number) => {
++  const { t } = useTranslation();
++  const dispatch = useAppDispatch();
++  const path = useAppSelector((s) => s.fileManager[index].path);
++  const singleFile = useAppSelector((s) => !!s.fileManager[index].list?.single_file_view);
++  const enabled = index == FileManagerIndex.main && !singleFile && canLiveRefresh(path);
++
++  useEffect(() => {
++    if (!enabled || !path) {
++      return;
++    }
++
++    let active = true;
++    let connection: AbortController | undefined;
++    let reconnectTimer: number | undefined;
++    let refreshTimer: number | undefined;
++    let delay = minReconnectDelay;
++    let missed = false;
++
++    const refresh = async () => {
++      window.clearTimeout(refreshTimer);
++      const result = await dispatch(refreshQuietly(index));
++      if (!active) {
++        return;
++      }
++      if (result == LiveRefreshResult.Later) {
++        window.clearTimeout(refreshTimer);
++        refreshTimer = window.setTimeout(refresh, retryLater);
++      } else if (result == LiveRefreshResult.SeveralPages) {
++        enqueueSnackbar({
++          key: noticeKey,
++          preventDuplicate: true,
++          persist: true,
++          message: t("application:fileManager.folderChanged"),
++          action: (
++            <Button
++              color="inherit"
++              size="small"
++              onClick={() => {
++                closeSnackbar(noticeKey);
++                dispatch(refreshFileList(index));
++              }}
++            >
++              {t("application:fileManager.refresh")}
++            </Button>
++          ),
++        });
++      }
++    };
++
++    const connect = async () => {
++      window.clearTimeout(reconnectTimer);
++      connection?.abort();
++      if (!active || document.hidden) {
++        return;
++      }
++
++      const current = new AbortController();
++      connection = current;
++      const startedAt = Date.now();
++      const retry = await dispatch(
++        openLiveEvents(path, current.signal, (event) => {
++          if (event == "changed" || (event == "subscribed" && missed)) {
++            refresh();
++          }
++          missed = false;
++        }),
++      );
++      if (!active || current.signal.aborted) {
++        return;
++      }
++      missed = true;
++      if (retry) {
++        delay = Date.now() - startedAt > stableAfter ? minReconnectDelay : Math.min(delay * 2, maxReconnectDelay);
++        reconnectTimer = window.setTimeout(connect, delay);
++      }
++    };
++
++    const onVisibilityChange = () => {
++      if (document.hidden) {
++        window.clearTimeout(reconnectTimer);
++        connection?.abort();
++        missed = true;
++      } else {
++        delay = minReconnectDelay;
++        connect();
++      }
++    };
++
++    connect();
++    document.addEventListener("visibilitychange", onVisibilityChange);
++    return () => {
++      active = false;
++      document.removeEventListener("visibilitychange", onVisibilityChange);
++      window.clearTimeout(reconnectTimer);
++      window.clearTimeout(refreshTimer);
++      connection?.abort();
++      closeSnackbar(noticeKey);
++    };
++  }, [enabled, path, index, dispatch]);
++};
++
++export default useLiveRefresh;
+diff --git a/src/redux/thunks/filemanager.ts b/src/redux/thunks/filemanager.ts
+index 4e38e4e..3a81c42 100644
+--- a/src/redux/thunks/filemanager.ts
++++ b/src/redux/thunks/filemanager.ts
+@@ -1,6 +1,13 @@
+ import dayjs from "dayjs";
+ import { getFileInfo, getFileList, getUserCapacity, sendPatchViewSync } from "../../api/api.ts";
+-import { ExplorerView, FileResponse, FileType, ListResponse, Metadata } from "../../api/explorer.ts";
++import {
++  ExplorerView,
++  FileResponse,
++  FileType,
++  ListFileService,
++  ListResponse,
++  Metadata,
++} from "../../api/explorer.ts";
+ import { getActionOpt } from "../../component/FileManager/ContextMenu/useActionDisplayOpt.ts";
+ import { ListViewColumnSetting } from "../../component/FileManager/Explorer/ListView/Column.tsx";
+ import { FileManagerIndex } from "../../component/FileManager/FileManager.tsx";
+@@ -170,6 +177,36 @@ export function checkOpenViewerQuery(index: number): AppThunk {
+   };
+ }
+ 
++// listArgs builds the request that lists the current folder.
++export function listArgs(fm: SingleManager, nextPage?: boolean): ListFileService {
++  const currentView = localCustomView[fm.pure_path ?? ""];
++  const useCustomView = SessionManager.currentLoginOrNull()?.user.disable_view_sync || currentView;
++  return {
++    next_page_token: nextPage ? fm.list?.pagination.next_token : undefined,
++    uri: fm.path ?? "",
++    page: fm.list?.pagination.page ?? undefined,
++    ...(useCustomView
++      ? {
++          page_size: currentView?.page_size ?? pageSize(fm),
++          order_by: currentView?.order ?? fm.sortBy,
++          order_direction: currentView?.order_direction ?? fm.sortDirection,
++        }
++      : {}),
++  };
++}
++
++// DB sorting has limit on string comparison, so we need to
++// sort by localCompare, if all files in current page is loaded, and sortBy is name.
++export function sortListResponse(fm: SingleManager, listRes: ListResponse): ListResponse {
++  const currentView = localCustomView[fm.pure_path ?? ""];
++  const sortBy = listRes.view ? listRes.view.order : currentView?.order;
++  const orderDirection = listRes.view ? listRes.view.order_direction : currentView?.order_direction;
++  if (sortBy == "name" && !getPaginationState(fm.list?.pagination).moreItems) {
++    listRes.files = sortByLocalCompare(listRes.files, listRes.mixed_type, orderDirection == "desc");
++  }
++  return listRes;
++}
++
+ export function navigateReconcile(index: number, opt?: NavigateReconcileOptions): AppThunk<Promise<void>> {
+   return async (dispatch, getState) => {
+     const timeNow = dayjs().valueOf();
+@@ -194,34 +231,14 @@ export function navigateReconcile(index: number, opt?: NavigateReconcileOptions)
+       } catch (e) {}
+     }
+ 
+-    const currentLogin = SessionManager.currentLoginOrNull();
+     const currentView = localCustomView[pure_path ?? ""];
+-    let useCustomView = currentLogin?.user.disable_view_sync || currentView;
+ 
+     let listRes: ListResponse | null = null;
+     try {
+-      listRes = await dispatch(
+-        getFileList({
+-          next_page_token: opt && opt.next_page ? list?.pagination.next_token : undefined,
+-          uri: path,
+-          page: list?.pagination.page ?? undefined,
+-          ...(useCustomView
+-            ? {
+-                page_size: currentView?.page_size ?? pageSize(fileManager[index]),
+-                order_by: currentView?.order ?? fileManager[index].sortBy,
+-                order_direction: currentView?.order_direction ?? fileManager[index].sortDirection,
+-              }
+-            : {}),
+-        }),
++      listRes = sortListResponse(
++        fileManager[index],
++        await dispatch(getFileList(listArgs(fileManager[index], opt?.next_page))),
+       );
+-
+-      // DB sorting has limit on string comparison, so we need to
+-      // sort by localCompare, if all files in current page is loaded, and sortBy is name.
+-      const sortBy = listRes.view ? listRes.view.order : currentView?.order;
+-      const orderDirection = listRes.view ? listRes.view.order_direction : currentView?.order_direction;
+-      if (sortBy == "name" && !getPaginationState(list?.pagination).moreItems) {
+-        listRes.files = sortByLocalCompare(listRes.files, listRes.mixed_type, orderDirection == "desc");
+-      }
+     } catch (e) {
+       if (currentGeneration == generation) {
+         dispatch(
+diff --git a/src/redux/thunks/liveRefresh.ts b/src/redux/thunks/liveRefresh.ts
+new file mode 100644
+index 0000000..c8c65e6
+--- /dev/null
++++ b/src/redux/thunks/liveRefresh.ts
+@@ -0,0 +1,89 @@
++import { getFileList } from "../../api/api.ts";
++import { FileResponse, ListResponse } from "../../api/explorer.ts";
++import SessionManager from "../../session";
++import CrUri, { Filesystem } from "../../util/uri.ts";
++import { appendTreeCache, applyListResponse, setSelected } from "../fileManagerSlice.ts";
++import { AppThunk } from "../store.ts";
++import { listArgs, sortListResponse } from "./filemanager.ts";
++
++export enum LiveRefreshResult {
++  Done,
++  // The user is in the middle of something, or the list changed meanwhile: try again later
++  Later,
++  // More pages were loaded, listing again would drop them and move the page
++  SeveralPages,
++}
++
++// canLiveRefresh tells which places are worth following: folders of my files and of shares.
++export function canLiveRefresh(path?: string): boolean {
++  if (!path || !SessionManager.currentLoginOrNull()) {
++    return false;
++  }
++  try {
++    const uri = new CrUri(path);
++    return (uri.fs() == Filesystem.my || uri.fs() == Filesystem.share) && !uri.is_search();
++  } catch (e) {
++    return false;
++  }
++}
++
++// Unchanged files keep their object, so that only what changed is drawn again
++function keepUnchanged(before: FileResponse[], after: FileResponse[]): FileResponse[] {
++  const known = new Map(before.map((f) => [f.path, f]));
++  return after.map((f) => {
++    const old = known.get(f.path);
++    return old && JSON.stringify(old) == JSON.stringify(f) ? old : f;
++  });
++}
++
++// refreshQuietly lists the current folder again without a loading state, keeping the selection.
++export function refreshQuietly(index: number): AppThunk<Promise<LiveRefreshResult>> {
++  return async (dispatch, getState) => {
++    const { fileManager, globalState } = getState();
++    const { path, list, loading, contextMenuOpen } = fileManager[index];
++    if (
++      !path ||
++      !list ||
++      loading ||
++      contextMenuOpen ||
++      globalState.dndState?.dragging ||
++      globalState.imageViewer?.open ||
++      // Any open dialog, video or menu, except the upload list: it can stay there for long
++      document.querySelector(".MuiModal-root:not(.MuiModal-hidden):not(.upload-task-list)")
++    ) {
++      return LiveRefreshResult.Later;
++    }
++    if (list.files.length > list.pagination.page_size) {
++      return LiveRefreshResult.SeveralPages;
++    }
++
++    let res: ListResponse;
++    try {
++      res = sortListResponse(fileManager[index], await dispatch(getFileList(listArgs(fileManager[index]))));
++    } catch (e) {
++      // Nothing to tell the user: they didn't ask for it, and the current list is still there
++      return LiveRefreshResult.Done;
++    }
++
++    const now = getState().fileManager[index];
++    if (now.path != path) {
++      return LiveRefreshResult.Done;
++    }
++    if (now.list !== list || now.loading) {
++      return LiveRefreshResult.Later;
++    }
++
++    const files = keepUnchanged(list.files, res.files);
++    dispatch(appendTreeCache({ index, value: [files, path] }));
++    dispatch(applyListResponse({ index, value: { ...res, files } }));
++
++    const selected = Object.keys(now.selected);
++    if (selected.length > 0) {
++      const stillThere = files.filter((f) => now.selected[f.path]);
++      if (stillThere.length != selected.length || stillThere.some((f) => now.selected[f.path] !== f)) {
++        dispatch(setSelected({ index, value: stillThere }));
++      }
++    }
++    return LiveRefreshResult.Done;
++  };
++}

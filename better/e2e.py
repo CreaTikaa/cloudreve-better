@@ -13,11 +13,14 @@ import base64
 import json
 import os
 import re
+import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from html import unescape
 
 # Navigator capability bits (pkg/filemanager/fs/dbfs/navigator.go)
@@ -38,8 +41,10 @@ def check(name, cond, extra=""):
     return bool(cond)
 
 
-def req(method, path, body=None, token=None, raw=None, ctype="application/json"):
+def req(method, path, body=None, token=None, raw=None, ctype="application/json", client=None):
     headers = {"Content-Type": ctype}
+    if client:
+        headers["X-Cr-Client-Id"] = client
     if token:
         headers["Authorization"] = "Bearer " + token
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
@@ -103,8 +108,8 @@ def upload(uri, token, data=b"hello", policy=None):
     return 0
 
 
-def rename(uri, new, token):
-    return req("POST", "/file/rename", {"uri": uri, "new_name": new}, token)
+def rename(uri, new, token, client=None):
+    return req("POST", "/file/rename", {"uri": uri, "new_name": new}, token, client=client)
 
 
 def move(uris, dst, token, copy=False):
@@ -404,6 +409,82 @@ check("no tags without the option", tag([f"{S}/b.txt"], friend, "tag:x")["code"]
 f1id, F1 = share(f"{MY}/solo.txt", owner, allow_tags=True)
 check("no tags on a single-file share", tag([f"{F1}/solo.txt"], friend, "tag:x")["code"] != 0)
 
+# ---------------------------------------------------------------- live refresh
+class Live(threading.Thread):
+    """An open web page: reads /file/events?live=true and keeps the names of the events."""
+
+    def __init__(self, uri, token, client=None, live="true"):
+        super().__init__(daemon=True)
+        self.client, self.events, self.raw, self.answer = client or str(uuid.uuid4()), [], b"", None
+        headers = {"X-Cr-Client-Id": self.client, "Accept-Encoding": "gzip"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        self.request = urllib.request.Request(f"{API}/file/events?live={live}&uri={urllib.parse.quote(uri)}", headers=headers)
+        self.start()
+        until = time.time() + 10
+        while not self.events and self.answer is None and time.time() < until:
+            time.sleep(0.05)
+
+    def run(self):
+        try:
+            self.response = urllib.request.urlopen(self.request, timeout=40)
+            if not self.response.headers["Content-Type"].startswith("text/event-stream"):
+                self.answer = json.loads(self.response.read())
+                return
+            for line in self.response:
+                self.raw += line
+                if line.startswith(b"event:"):
+                    self.events.append(line[6:].strip().decode())
+        except Exception as e:
+            self.answer = self.answer or str(e)
+
+    def changed(self):
+        return self.events.count("changed")
+
+    def leave(self):
+        self.response.fp.raw._sock.shutdown(socket.SHUT_RDWR)
+
+
+req("POST", "/file/create", {"uri": f"{MY}/Live/Sub", "type": "folder"}, owner)
+OL = f"{MY}/Live"
+lid, L = share(OL, owner, allow_upload=True, allow_manage=True)
+pages = dict(owner=Live(OL, owner), same=Live(OL, owner), friend=Live(L, friend), parent=Live(MY, owner), sub=Live(f"{OL}/Sub", owner))
+check("open pages are connected", all(p.events == ["subscribed"] for p in pages.values()), {k: (p.events, p.answer) for k, p in pages.items()})
+for name, r in {"anonymous": Live(L, None), "unknown share": Live("cloudreve://nope@share", friend), "someone else's folder": Live(f"cloudreve://{me[owner]}@my/Live", friend),
+                "single-file share": Live(F1, friend)}.items():
+    check(f"live events refused: {name}", not r.events and r.answer, (r.events, r.answer))
+for i in range(3):
+    upload(f"{L}/live-secret{i}.txt", friend, policy=spol)
+req("POST", "/file/create", {"uri": f"{OL}/by-owner", "type": "folder"}, owner, client=pages["same"].client)
+time.sleep(6.5)
+count = {k: p.changed() for k, p in pages.items()}
+check("uploads are announced once, in this folder only", count == dict(owner=1, same=1, friend=1, parent=0, sub=0), count)
+raw = b"".join(p.raw for p in pages.values())
+check("events say nothing about the files", b"live-secret" not in raw and b"file_id" not in raw, raw[:300])
+move([f"{L}/live-secret0.txt"], f"{L}/Sub", friend)
+rename(f"{OL}/by-owner", "renamed", owner, client=pages["same"].client)
+time.sleep(6.5)
+count = {k: p.changed() for k, p in pages.items()}
+check("moves reach both folders, nothing above", count["owner"] == 2 and count["sub"] == 1 and count["parent"] == 0, count)
+req("POST", "/file/create", {"uri": f"{OL}/mine", "type": "folder"}, owner, client=pages["same"].client)
+time.sleep(6.5)
+after = {k: p.changed() for k, p in pages.items()}
+check("a page isn't told about its own changes, the others are", after["same"] == count["same"] and after["owner"] == count["owner"] + 1, (count, after))
+again = Live(OL, owner, pages["owner"].client)
+pages["owner"].leave()
+time.sleep(0.5)
+upload(f"{L}/late.txt", friend, policy=spol)
+time.sleep(6.5)
+check("reconnecting before the old connection ends works", again.events == ["subscribed", "changed"], again.events)
+for p in [again, *[v for k, v in pages.items() if k != "owner"]]:
+    p.leave()
+time.sleep(0.5)
+upload(f"{L}/unseen.txt", friend, policy=spol)
+back = Live(OL, owner, again.client)
+time.sleep(1)
+check("nothing is kept for a page that left", back.events == ["subscribed"], back.events)
+back.leave()
+
 # ---------------------------------------------------------------- storage path variables
 # The owner is the instance's first user, hence its admin. better/run-e2e.sh checks
 # where these files are on disk.
@@ -474,8 +555,35 @@ if args.media:
     check("with the password in the link, it's the thumbnail", fetch(open_)[2] == body, open_)
     check("a wrong password only gives the site icon", fetch(og(f"/s/{lid}/wrong", "og:image"))[2] == icon[2])
     check("a visitor's browser is still redirected", fetch(f"/s/{vid}")[0] == 302 and fetch(f"/s/{lid}/{pw}")[0] == 302)
+    data = open(os.path.join(args.media, "clip.mp4"), "rb").read()
+    film = og(f"/s/{vid}", "og:video")
+    tags_ = [og(f"/s/{vid}", "og:video:" + k) for k in ("type", "width", "height")]
+    check("a video share can be played in the preview", film and film.startswith(f"/s/{vid}/preview/video?sign=")
+          and tags_ == ["video/mp4", "320", "240"], (film, tags_))
+    used = lambda: next(s for s in req("GET", "/share?page_size=50", token=owner)["data"]["shares"] if s["id"] == vid).get("downloaded", 0)
+    before = used()
+    code, h, got = fetch(film, "anything", **{"Accept-Encoding": "gzip"})
+    check("the preview video is the file itself", code == 200 and h["Content-Type"] == "video/mp4" and got == data and not h.get("Content-Encoding"), (code, dict(h)))
+    code, h, got = fetch(film, "x", Range="bytes=100-199")
+    check("partial requests work", code == 206 and got == data[100:200] and h["Content-Range"] == f"bytes 100-199/{len(data)}", (code, dict(h)))
+    check("previews don't count as downloads", used() == before, (before, used()))
+    path, vsign = film.split("?")
+    check("no video without its own signature", [fetch(path)[0], fetch(f"{path}?{sign}")[0], fetch(f"/s/{sid}/preview/video?{vsign}")[0]] == [403] * 3)
+    limited, _ = share(clip, owner, downloads=2)
+    check("no video for a share with a download limit", og(f"/s/{limited}", "og:video") is None and og(f"/s/{limited}", "og:image") is not None)
+    req("POST", f"/share/{vid}", {"uri": clip, "downloads": 2}, owner)
+    check("a limit set later stops the video", fetch(film)[0] == 404)
+    req("POST", f"/share/{vid}", {"uri": clip}, owner)
+    check("the password must be in the link", og(f"/s/{lid}", "og:video") is None and og(f"/s/{lid}/wrong", "og:video") is None
+          and fetch(og(f"/s/{lid}/{pw}", "og:video"))[2] == data)
+    check("folders and other files have no video", og(f"/s/{sid}", "og:video") is None and og(f"/s/{F1.split('//')[1].split('@')[0]}", "og:video") is None)
+    short, _ = share(clip, owner, expire=2)
+    sfilm = og(f"/s/{short}", "og:video")
+    ok_before = fetch(sfilm)[0]
+    time.sleep(2.5)
+    check("an expired share stops the video", ok_before == 200 and fetch(sfilm)[0] == 404, ok_before)
     req("DELETE", f"/share/{vid}", token=owner)
-    check("once the share is deleted, its preview is gone", fetch(img)[0] == 404)
+    check("once the share is deleted, its preview is gone", fetch(img)[0] == 404 and fetch(film)[0] == 404)
 check("a preview of an unknown share says so", "Invalid Link" in fetch("/s/zzzzzz", BOT)[2].decode())
 
 print(f"{sum(results)}/{len(results)} checks passed")

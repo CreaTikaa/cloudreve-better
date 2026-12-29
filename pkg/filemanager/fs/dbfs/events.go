@@ -15,11 +15,18 @@ import (
 )
 
 func (f *DBFS) emitFileCreated(ctx context.Context, file *File) {
-	f.emitFileEvent(ctx, eventhub.EventTypeCreate, file)
+	f.emitFileEvent(ctx, eventhub.EventTypeCreate, file, false)
 }
 
 func (f *DBFS) emitFileModified(ctx context.Context, file *File) {
-	f.emitFileEvent(ctx, eventhub.EventTypeModify, file)
+	f.emitFileEvent(ctx, eventhub.EventTypeModify, file, false)
+}
+
+// emitThumbnailSaved tells about a new thumbnail as a modified file, except to open web pages:
+// they load thumbnails by themselves, and somebody else browsing a folder of new videos would
+// make them list it again and again.
+func (f *DBFS) emitThumbnailSaved(ctx context.Context, file *File) {
+	f.emitFileEvent(ctx, eventhub.EventTypeModify, file, true)
 }
 
 func (f *DBFS) emitFileRenamed(ctx context.Context, file *File, newName string) {
@@ -41,15 +48,18 @@ func (f *DBFS) emitFileRenamed(ctx context.Context, file *File, newName string) 
 
 func (f *DBFS) emitFileDeleted(ctx context.Context, files ...*File) {
 	for _, file := range files {
-		f.emitFileEvent(ctx, eventhub.EventTypeDelete, file)
+		f.emitFileEvent(ctx, eventhub.EventTypeDelete, file, false)
 	}
 }
 
-func (f *DBFS) emitFileEvent(ctx context.Context, eventType eventhub.EventType, file *File) {
+func (f *DBFS) emitFileEvent(ctx context.Context, eventType eventhub.EventType, file *File, skipLive bool) {
 	file = snapshotEventFile(file)
 	f.emitAfterCommit(ctx, func(ctx context.Context) {
 		subscribers := f.getEligibleSubscriber(ctx, file, true)
 		for _, subscriber := range subscribers {
+			if skipLive && subscriber.Live() {
+				continue
+			}
 			subscriber.Publish(eventhub.Event{
 				Type:   eventType,
 				FileID: hashid.EncodeFileID(f.hasher, file.Model.ID),
@@ -138,14 +148,15 @@ func (f *DBFS) getEligibleSubscriber(ctx context.Context, file *File, checkParen
 	requestInfo := requestinfo.RequestInfoFromContext(ctx)
 	eligibleSubscribers := make([]foundSubscriber, 0)
 
-	for _, root := range roots {
+	for i, root := range roots {
 		subscribers := f.eventHub.GetSubscribers(ctx, root.Model.ID)
 		subscribers = lo.Filter(subscribers, func(subscriber eventhub.Subscriber, index int) bool {
 			// Exlucde self from subscribers
 			if requestInfo != nil && subscriber.ID() == requestInfo.ClientID {
 				return false
 			}
-			return true
+			// An open web page only shows what's directly in its folder
+			return i == 0 || !subscriber.Live()
 		})
 		eligibleSubscribers = append(eligibleSubscribers, lo.Map(subscribers, func(subscriber eventhub.Subscriber, index int) foundSubscriber {
 			return foundSubscriber{

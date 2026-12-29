@@ -28,6 +28,8 @@ type Subscriber interface {
 	// OfflineSince returns when the subscriber went offline.
 	// Returns zero time if the subscriber is online.
 	OfflineSince() time.Time
+	// Live returns whether this is an open web page, see liveSubscriber.
+	Live() bool
 }
 
 const (
@@ -92,6 +94,10 @@ func (s *subscriber) ID() string {
 
 func (s *subscriber) Ch() chan *Event {
 	return s.ch
+}
+
+func (s *subscriber) Live() bool {
+	return false
 }
 
 func (s *subscriber) Online() bool {
