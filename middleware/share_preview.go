@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"net/url"
 	"strings"
 
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
@@ -32,6 +35,13 @@ type ogData struct {
 	ShareURL    string
 	RedirectURL string
 	Card        string
+	Video       *ogVideo
+}
+
+type ogVideo struct {
+	URL           string
+	Type          string
+	Width, Height int
 }
 
 const ogHTMLTemplate = `<!DOCTYPE html>
@@ -44,7 +54,17 @@ const ogHTMLTemplate = `<!DOCTYPE html>
     <meta property="og:image" content="{{.ImageURL}}">
     {{- end}}
     <meta property="og:url" content="{{.ShareURL}}">
+    {{- with .Video}}
+    <meta property="og:type" content="video.other">
+    <meta property="og:video" content="{{.URL}}">
+    <meta property="og:video:url" content="{{.URL}}">
+    <meta property="og:video:secure_url" content="{{.URL}}">
+    <meta property="og:video:type" content="{{.Type}}">
+    <meta property="og:video:width" content="{{.Width}}">
+    <meta property="og:video:height" content="{{.Height}}">
+    {{- else}}
     <meta property="og:type" content="website">
+    {{- end}}
     <meta property="og:site_name" content="{{.SiteName}}">
     <meta name="twitter:card" content="{{.Card}}">
     <meta name="twitter:title" content="{{.Title}}">
@@ -181,10 +201,27 @@ func renderShareOGPage(c *gin.Context, dep dependency.Dep, id, password string) 
 		if image := signedPreviewMediaURL(c, dep, base, id, password, previewKindImage); image != "" {
 			data.ImageURL = image
 		}
+		data.Video = shareOGVideo(c, dep, base, id, password, shareInfo)
 	}
 
 	data.Description += " · " + shareInfo.Owner.Nickname
 	return renderOGHTML(data)
+}
+
+// shareOGVideo describes the video that chat apps can play in the preview, or returns nil.
+func shareOGVideo(c *gin.Context, dep dependency.Dep, base *url.URL, id, password string, shareInfo *explorer.Share) *ogVideo {
+	m := manager.NewFileManager(dep, inventory.UserFromContext(c))
+	defer m.Recycle()
+
+	video, err := sharePreviewVideo(c, m, previewMediaRequest{shareID: id, password: password}, shareInfo)
+	if err != nil {
+		return nil
+	}
+	address := signedPreviewMediaURL(c, dep, base, id, password, previewKindVideo)
+	if address == "" {
+		return nil
+	}
+	return &ogVideo{URL: address, Type: video.contentType, Width: video.width, Height: video.height}
 }
 
 func loadShareForOG(c *gin.Context, shareID int, password string) (*explorer.Share, error) {

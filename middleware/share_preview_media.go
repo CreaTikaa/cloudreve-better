@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
@@ -13,7 +14,9 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/driver"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs/dbfs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager/entitysource"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
@@ -24,17 +27,31 @@ import (
 // The media shown in link previews is served under the share link itself:
 //
 //	/s/<id>[/<password>]/preview/image?sign=...
+//	/s/<id>[/<password>]/preview/video?sign=...
 //
 // so that a reverse proxy can let a preview bot reach /s/ and nothing else. The
 // address is signed and only given in the preview page. The signature never expires,
 // but the share is checked again on every request: once it is deleted, expired or used
 // up, nothing is served anymore.
 
-const previewKindImage = "image"
+const (
+	previewKindImage = "image"
+	previewKindVideo = "video"
+)
+
+// maxPreviewVideoSize is the largest video played inside a chat app. Above, the preview
+// only has the thumbnail.
+const maxPreviewVideoSize = 100 << 20
+
+// previewVideoTypes are the videos that chat apps can play as they are.
+var previewVideoTypes = map[string]string{
+	".mp4":  "video/mp4",
+	".webm": "video/webm",
+}
 
 // SharePreviewMediaPattern matches the path of preview media. No file extension on
 // purpose: proxies often cache "static assets" by extension, whatever the headers say.
-const SharePreviewMediaPattern = `^/s/([A-Za-z0-9]+)(?:/([A-Za-z0-9]+))?/preview/(image)$`
+const SharePreviewMediaPattern = `^/s/([A-Za-z0-9]+)(?:/([A-Za-z0-9]+))?/preview/(image|video)$`
 
 const previewMediaCacheControl = "public, max-age=3600"
 
@@ -90,6 +107,13 @@ func servePreviewMedia(c *gin.Context, dep dependency.Dep, req previewMediaReque
 		return
 	}
 
+	if req.kind == previewKindVideo {
+		if serveShareVideo(c, dep, req, shareInfo) != nil {
+			c.Status(http.StatusNotFound)
+		}
+		return
+	}
+
 	if serveShareThumbnail(c, dep, req, shareInfo) != nil {
 		serveSiteIcon(c, dep)
 	}
@@ -135,6 +159,87 @@ func serveShareThumbnail(c *gin.Context, dep dependency.Dep, req previewMediaReq
 
 	c.Header("Cache-Control", previewMediaCacheControl)
 	thumb.Serve(c.Writer, c.Request, entitysource.WithContext(c), entitysource.WithThumb(true))
+	return nil
+}
+
+type previewVideo struct {
+	entity        fs.Entity
+	contentType   string
+	width, height int
+}
+
+// sharePreviewVideo returns the video of a single-file share, if the preview may play it.
+// Shares with a download limit never qualify: previews aren't counted as downloads, so
+// they would get around the limit.
+func sharePreviewVideo(c *gin.Context, m manager.FileManager, req previewMediaRequest, shareInfo *explorer.Share) (*previewVideo, error) {
+	uri, err := previewFileURI(req, shareInfo)
+	if err != nil {
+		return nil, err
+	}
+
+	contentType, ok := previewVideoTypes[strings.ToLower(path.Ext(shareInfo.Name))]
+	if !ok || shareInfo.RemainDownloads != nil || shareInfo.Size <= 0 || shareInfo.Size > maxPreviewVideoSize {
+		return nil, fmt.Errorf("not a video for previews")
+	}
+
+	file, err := m.Get(c, uri, dbfs.WithFileEntities(), dbfs.WithFilePublicMetadata(),
+		dbfs.WithRequiredCapabilities(dbfs.NavigatorCapabilityDownloadFile))
+	if err != nil {
+		return nil, err
+	}
+
+	video := &previewVideo{entity: file.PrimaryEntity(), contentType: contentType}
+	if video.entity == nil {
+		return nil, fs.ErrEntityNotExist
+	}
+
+	// Without its dimensions, a chat app can't make room for the player
+	video.width, video.height = videoDimensions(file.Metadata())
+	if video.width <= 0 || video.height <= 0 {
+		return nil, fmt.Errorf("unknown video dimensions")
+	}
+	return video, nil
+}
+
+// videoDimensions reads the dimensions of the first video stream from the media info that
+// Cloudreve extracted, or returns zeros.
+func videoDimensions(metadata map[string]string) (width, height int) {
+	for i := 0; i < 8; i++ {
+		prefix := fmt.Sprintf("%s:stream_%d_video_", driver.MetaTypeStreamMedia, i)
+		width, _ = strconv.Atoi(metadata[prefix+"width"])
+		height, _ = strconv.Atoi(metadata[prefix+"height"])
+		if width > 0 && height > 0 {
+			return width, height
+		}
+	}
+	return 0, 0
+}
+
+// serveShareVideo writes the video of a single-file share. Nothing has been written if it
+// returns an error.
+func serveShareVideo(c *gin.Context, dep dependency.Dep, req previewMediaRequest, shareInfo *explorer.Share) error {
+	visitor := inventory.UserFromContext(c)
+	m := manager.NewFileManager(dep, visitor)
+	defer m.Recycle()
+
+	video, err := sharePreviewVideo(c, m, req, shareInfo)
+	if err != nil {
+		return err
+	}
+
+	source, err := m.GetEntitySource(c, 0, fs.WithEntity(video.entity))
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+
+	opts := []entitysource.EntitySourceOption{entitysource.WithContext(c), entitysource.WithDisplayName(shareInfo.Name)}
+	if group := visitor.Edges.Group; group != nil {
+		opts = append(opts, entitysource.WithSpeedLimit(int64(group.SpeedLimit)))
+	}
+	c.Header("Content-Type", video.contentType)
+	c.Header("Cache-Control", previewMediaCacheControl)
+	source.Serve(c.Writer, c.Request, opts...)
 	return nil
 }
 
