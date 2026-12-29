@@ -1,0 +1,525 @@
+diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
+index 5b989a1..4d4102c 100644
+--- a/public/locales/en-US/application.json
++++ b/public/locales/en-US/application.json
+@@ -230,6 +230,9 @@
+     "disableSubtitle": "Disable subtitle",
+     "noSubtitle": "No ASS/SRT/VTT subtitle files found under current folder.",
+     "subtitleStyles": "Subtitle styles",
++    "previousVideo": "Previous video",
++    "nextVideo": "Next video",
++    "autoplayNextVideo": "Play next automatically",
+     "subtitles": "Subtitles",
+     "markdownEditor": "Markdown Editor",
+     "saveSuccess": "Saved successfully at {{time}}",
+diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
+index e5e554c..e949b46 100644
+--- a/public/locales/fr-FR/application.json
++++ b/public/locales/fr-FR/application.json
+@@ -233,6 +233,9 @@
+     "disableSubtitle": "Désactiver les sous-titres",
+     "noSubtitle": "Aucun fichier de sous-titres ASS/SRT/VTT trouvé dans le dossier actuel.",
+     "subtitleStyles": "Styles de sous-titres",
++    "previousVideo": "Vidéo précédente",
++    "nextVideo": "Vidéo suivante",
++    "autoplayNextVideo": "Lire la suite automatiquement",
+     "subtitles": "Sous-titres",
+     "markdownEditor": "Éditeur Markdown",
+     "saveSuccess": "Enregistré avec succès à {{time}}",
+diff --git a/src/component/Viewers/Video/VideoViewer.tsx b/src/component/Viewers/Video/VideoViewer.tsx
+index eac9306..95686e9 100644
+--- a/src/component/Viewers/Video/VideoViewer.tsx
++++ b/src/component/Viewers/Video/VideoViewer.tsx
+@@ -15,17 +15,21 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
+ import { useTranslation } from "react-i18next";
+ import { getFileEntityUrl } from "../../../api/api.ts";
+ import { FileResponse } from "../../../api/explorer.ts";
+-import { closeVideoViewer } from "../../../redux/globalStateSlice.ts";
++import { closeVideoViewer, setVideoViewer } from "../../../redux/globalStateSlice.ts";
+ import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
+-import { findSubtitleOptions } from "../../../redux/thunks/viewer.ts";
++import { loadMorePages } from "../../../redux/thunks/filemanager.ts";
++import { findSubtitleOptions, getVideoPlaylist } from "../../../redux/thunks/viewer.ts";
+ import SessionManager, { UserSettings } from "../../../session";
+ import { fileExtension, fileNameNoExt, getFileLinkedUri } from "../../../util";
+ import CrUri from "../../../util/uri.ts";
+ import { DenseDivider, SquareMenuItem } from "../../FileManager/ContextMenu/ContextMenu.tsx";
++import { FileManagerIndex } from "../../FileManager/FileManager.tsx";
++import { usePaginationState } from "../../FileManager/Pagination/PaginationFooter.tsx";
+ import Checkmark from "../../Icons/Checkmark.tsx";
+ import Subtitles from "../../Icons/Subtitles.tsx";
+ import TextEditStyle from "../../Icons/TextEditStyle.tsx";
+ import ViewerDialog, { ViewerLoading } from "../ViewerDialog.tsx";
++import { addPlaylistControls, updatePlaylistControls } from "./playlistControls.ts";
+ import SubtitleStyleDialog from "./SubtitleStyleDialog.tsx";
+ 
+ const Player = lazy(() => import("./Artplayer.tsx"));
+@@ -38,6 +42,10 @@ export interface SubtitleStyle {
+ }
+ 
+ const srcRefreshMargin = 5 * 1000;
++
++// Formats that need a player of their own: it can't be reused for the next video
++const dedicatedPlayerExts = ["m3u8", "flv"];
++
+ const VideoViewer = () => {
+   const { t } = useTranslation();
+   const dispatch = useAppDispatch();
+@@ -46,13 +54,136 @@ const VideoViewer = () => {
+   const viewerState = useAppSelector((state) => state.globalState.videoViewer);
+ 
+   const [loaded, setLoaded] = useState(false);
+-  const [art, setArt] = useState<Artplayer | null>(null);
++  const [player, setPlayer] = useState<{ art: Artplayer; key: string } | null>(null);
+   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+   const currentExpire = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+   const [subtitles, setSubtitles] = useState<FileResponse[]>([]);
+   const [subtitleSelected, setSubtitleSelected] = useState<FileResponse | null>(null);
+   const [subtitleStyleOpen, setSubtitleStyleOpen] = useState(false);
+   const currentUrl = useRef<string | null>(null);
++  // Increased each time another video is loaded, to ignore late answers for the previous one
++  const loadId = useRef(0);
++  // Whether the next video to load should start by itself
++  const playOnLoad = useRef(false);
++
++  const files = useAppSelector((state) => state.fileManager[FileManagerIndex.main].list?.files);
++  const { moreItems } = usePaginationState(FileManagerIndex.main);
++  // Set while more files are being loaded to find the next video
++  const [waitingForNext, setWaitingForNext] = useState(false);
++
++  const chapters = useMemo(() => {
++    if (!viewerState || !viewerState.file?.metadata) {
++      return undefined;
++    }
++
++    const chapterMap: {
++      [key: string]: {
++        start: number;
++        end: number;
++        title: string;
++      };
++    } = {};
++
++    Object.keys(viewerState.file.metadata).map((k) => {
++      if (k.startsWith("stream:chapter_")) {
++        const id = k.split("_")[1];
++        // type = remove prefix
++        const type = k.replace(`stream:chapter_${id}_`, "");
++        if (!chapterMap[id]) {
++          chapterMap[id] = {
++            start: 0,
++            end: 0,
++            title: "",
++          };
++        }
++        switch (type) {
++          case "start_time":
++            chapterMap[id].start = parseFloat(viewerState.file?.metadata?.[k] ?? "0");
++            break;
++          case "end_time":
++            chapterMap[id].end = parseFloat(viewerState.file?.metadata?.[k] ?? "0");
++            break;
++          case "name":
++            chapterMap[id].title = viewerState.file?.metadata?.[k] ?? "";
++            break;
++        }
++      }
++    });
++
++    return Object.values(chapterMap).map((c) => ({
++      start: c.start,
++      end: c.end,
++      title: c.title,
++    }));
++  }, [viewerState]);
++
++  // The player is kept from one video to the next, so that fullscreen is too
++  const playerKey = useMemo(() => {
++    const file = viewerState?.file;
++    const dedicated = dedicatedPlayerExts.includes(fileExtension(file?.name ?? "") ?? "") || !!chapters?.length;
++    return dedicated ? (file?.path ?? "") : "shared";
++  }, [viewerState?.file, chapters]);
++  const art = player && player.key === playerKey ? player.art : null;
++
++  const playlist = useMemo(() => getVideoPlaylist(files ?? []), [files]);
++  const playlistIndex = useMemo(
++    () => (viewerState?.version ? -1 : playlist.findIndex((f) => f.path === viewerState?.file?.path)),
++    [playlist, viewerState?.file, viewerState?.version],
++  );
++  const hasPrevious = playlistIndex > 0;
++  const hasNext = playlistIndex >= 0 && (playlistIndex < playlist.length - 1 || !!moreItems);
++
++  const playFile = useCallback(
++    (file: FileResponse) => {
++      setWaitingForNext(false);
++      playOnLoad.current = true;
++      dispatch(setVideoViewer({ open: true, file }));
++    },
++    [dispatch],
++  );
++
++  const playPrevious = useCallback(() => {
++    if (hasPrevious) {
++      playFile(playlist[playlistIndex - 1]);
++    }
++  }, [hasPrevious, playlist, playlistIndex, playFile]);
++
++  const playNext = useCallback(() => {
++    if (!hasNext || waitingForNext) {
++      return;
++    }
++    if (playlistIndex < playlist.length - 1) {
++      playFile(playlist[playlistIndex + 1]);
++      return;
++    }
++    setWaitingForNext(true);
++    dispatch(loadMorePages(FileManagerIndex.main));
++  }, [hasNext, waitingForNext, playlist, playlistIndex, playFile, dispatch]);
++
++  // More files were loaded: play the next video, or keep looking for one
++  useEffect(() => {
++    if (!waitingForNext) {
++      return;
++    }
++    // On a new page the current video isn't listed anymore: its first video is the next one
++    const next = playlist[playlistIndex + 1];
++    if (next) {
++      playFile(next);
++    } else if (moreItems) {
++      dispatch(loadMorePages(FileManagerIndex.main));
++    } else {
++      setWaitingForNext(false);
++    }
++  }, [files]);
++
++  const playlistActions = useRef({ playPrevious, playNext });
++  playlistActions.current = { playPrevious, playNext };
++
++  useEffect(() => {
++    if (art) {
++      updatePlaylistControls(art, hasPrevious, hasNext);
++    }
++  }, [art, hasPrevious, hasNext]);
+ 
+   const subtitleStyle = useMemo(() => {
+     return SessionManager.getWithFallback(UserSettings.SubtitleStyle) as SubtitleStyle;
+@@ -111,6 +242,7 @@ const VideoViewer = () => {
+     }
+ 
+     const firstLoad = !currentExpire.current;
++    const id = loadId.current;
+     const isM3u8 = fileExtension(viewerState.file.name) === "m3u8";
+     if (isM3u8) {
+       // For m3u8, use masked url
+@@ -128,7 +260,14 @@ const VideoViewer = () => {
+       }),
+     )
+       .then((res) => {
+-        const current = art.currentTime;
++        if (id !== loadId.current || art.isDestroy) {
++          return;
++        }
++
++        // A newly opened video starts from the beginning, a refreshed address continues
++        const current = firstLoad ? 0 : art.currentTime;
++        const play = firstLoad && playOnLoad.current;
++        playOnLoad.current = false;
+         currentUrl.current = res.urls[0].url;
+ 
+         let timeOut = dayjs(res.expires).diff(dayjs(), "millisecond") - srcRefreshMargin;
+@@ -138,7 +277,16 @@ const VideoViewer = () => {
+         currentExpire.current = setTimeout(refreshSrc, timeOut);
+ 
+         art.switchUrl(res.urls[0].url).then(() => {
++          if (id !== loadId.current || art.isDestroy) {
++            return;
++          }
+           art.currentTime = current;
++          if (firstLoad && !art.fullscreen && !art.fullscreenWeb) {
++            art.autoHeight();
++          }
++          if (play) {
++            art.play().catch(() => {});
++          }
+         });
+ 
+         if (firstLoad) {
+@@ -151,55 +299,11 @@ const VideoViewer = () => {
+       })
+       .catch((e) => {
+         console.error(e);
+-        onClose();
+-      });
+-  }, [viewerState?.file, art, loadSubtitles]);
+-
+-  const chapters = useMemo(() => {
+-    if (!viewerState || !viewerState.file?.metadata) {
+-      return undefined;
+-    }
+-
+-    const chapterMap: {
+-      [key: string]: {
+-        start: number;
+-        end: number;
+-        title: string;
+-      };
+-    } = {};
+-
+-    Object.keys(viewerState.file.metadata).map((k) => {
+-      if (k.startsWith("stream:chapter_")) {
+-        const id = k.split("_")[1];
+-        // type = remove prefix
+-        const type = k.replace(`stream:chapter_${id}_`, "");
+-        if (!chapterMap[id]) {
+-          chapterMap[id] = {
+-            start: 0,
+-            end: 0,
+-            title: "",
+-          };
+-        }
+-        switch (type) {
+-          case "start_time":
+-            chapterMap[id].start = parseFloat(viewerState.file?.metadata?.[k] ?? "0");
+-            break;
+-          case "end_time":
+-            chapterMap[id].end = parseFloat(viewerState.file?.metadata?.[k] ?? "0");
+-            break;
+-          case "name":
+-            chapterMap[id].title = viewerState.file?.metadata?.[k] ?? "";
+-            break;
++        if (id === loadId.current) {
++          onClose();
+         }
+-      }
+-    });
+-
+-    return Object.values(chapterMap).map((c) => ({
+-      start: c.start,
+-      end: c.end,
+-      title: c.title,
+-    }));
+-  }, [viewerState]);
++      });
++  }, [viewerState?.file, viewerState?.version, art, loadSubtitles]);
+ 
+   useEffect(() => {
+     if (!art) {
+@@ -216,21 +320,41 @@ const VideoViewer = () => {
+       },
+       false,
+     );
+-    refreshSrc();
++    addPlaylistControls(art, playlistActions, {
++      previous: t("application:fileManager.previousVideo"),
++      next: t("application:fileManager.nextVideo"),
++      autoplay: t("application:fileManager.autoplayNextVideo"),
++    });
++    updatePlaylistControls(art, hasPrevious, hasNext);
+   }, [art]);
+ 
++  // Load the video, also when switching to another one in the same player
++  useEffect(() => {
++    if (!viewerState?.open || !viewerState.file || !art || art.isDestroy) {
++      return;
++    }
++
++    loadId.current++;
++    clearTimeout(currentExpire.current);
++    currentExpire.current = undefined;
++    setSubtitles([]);
++    setSubtitleSelected(null);
++    art.subtitle.show = false;
++    // Used by the player to remember where each video was left
++    art.option.id = viewerState.file.path;
++    refreshSrc();
++  }, [art, viewerState?.open, viewerState?.file?.path, viewerState?.version]);
++
+   useEffect(() => {
+     if (!viewerState || !viewerState.open) {
++      loadId.current++;
++      playOnLoad.current = false;
++      setWaitingForNext(false);
+       if (currentExpire.current) {
+         clearTimeout(currentExpire.current);
+         currentExpire.current = undefined;
+       }
+-      return;
+     }
+-
+-    setArt(null);
+-    setSubtitles([]);
+-    setSubtitleSelected(null);
+   }, [viewerState?.open]);
+ 
+   const onClose = useCallback(() => {
+@@ -432,7 +556,7 @@ const VideoViewer = () => {
+       </Menu>
+       <Suspense fallback={<ViewerLoading minHeight={"calc(100vh - 350px)"} />}>
+         <Player
+-          key={viewerState?.file?.path}
++          key={playerKey}
+           m3u8UrlTransform={m3u8UrlTransform}
+           getEntityUrl={getUnmaskedEntityUrl}
+           sx={{
+@@ -441,7 +565,7 @@ const VideoViewer = () => {
+             minHeight: "calc(100vh - 350px)",
+           }}
+           chapters={chapters}
+-          getInstance={(instance) => setArt(instance)}
++          getInstance={(instance) => setPlayer({ art: instance, key: playerKey })}
+           option={{
+             title: viewerState?.file?.name,
+             theme: theme.palette.primary.main,
+diff --git a/src/component/Viewers/Video/playlistControls.ts b/src/component/Viewers/Video/playlistControls.ts
+new file mode 100644
+index 0000000..3b691c6
+--- /dev/null
++++ b/src/component/Viewers/Video/playlistControls.ts
+@@ -0,0 +1,96 @@
++import Artplayer from "artplayer";
++import { MutableRefObject } from "react";
++import SessionManager, { UserSettings } from "../../../session";
++
++export interface PlaylistActions {
++  playPrevious: () => void;
++  playNext: () => void;
++}
++
++export interface PlaylistLabels {
++  previous: string;
++  next: string;
++  autoplay: string;
++}
++
++const previousControl = "previous-video";
++const nextControl = "next-video";
++
++const icon = (path: string) =>
++  `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="${path}"/></svg>`;
++const previousIcon = icon("M6 5.5a1 1 0 0 1 2 0v5.2l9.4-5.9A1 1 0 0 1 19 5.6v12.8a1 1 0 0 1-1.6.8L8 13.3v5.2a1 1 0 0 1-2 0z");
++const nextIcon = icon("M18 5.5a1 1 0 0 0-2 0v5.2L6.6 4.8A1 1 0 0 0 5 5.6v12.8a1 1 0 0 0 1.6.8l9.4-5.9v5.2a1 1 0 0 0 2 0z");
++
++const isTyping = (event: KeyboardEvent) => {
++  const target = event.target as HTMLElement | null;
++  return !!target && (["INPUT", "TEXTAREA"].includes(target.tagName) || target.isContentEditable);
++};
++
++// Previous and next buttons around the play button, Shift+P and Shift+N, and the
++// "play next automatically" switch. In the player itself, so they work in fullscreen.
++export const addPlaylistControls = (
++  art: Artplayer,
++  actions: MutableRefObject<PlaylistActions>,
++  labels: PlaylistLabels,
++) => {
++  // The play button has index 10
++  art.controls.add({
++    name: previousControl,
++    position: "left",
++    index: 5,
++    html: previousIcon,
++    tooltip: `${labels.previous} (Shift+P)`,
++    click: () => actions.current.playPrevious(),
++  });
++  art.controls.add({
++    name: nextControl,
++    position: "left",
++    index: 15,
++    html: nextIcon,
++    tooltip: `${labels.next} (Shift+N)`,
++    click: () => actions.current.playNext(),
++  });
++
++  art.setting.add({
++    name: "autoplay-next",
++    html: labels.autoplay,
++    switch: !!SessionManager.getWithFallback(UserSettings.VideoAutoplayNext),
++    onSwitch: (item) => {
++      const enabled = !item.switch;
++      SessionManager.set(UserSettings.VideoAutoplayNext, enabled);
++      return enabled;
++    },
++  });
++
++  art.on("video:ended", () => {
++    if (SessionManager.getWithFallback(UserSettings.VideoAutoplayNext)) {
++      actions.current.playNext();
++    }
++  });
++
++  art.on("keydown", (event: KeyboardEvent) => {
++    if (!event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.repeat || isTyping(event)) {
++      return;
++    }
++    switch (event.key.toLowerCase()) {
++      case "n":
++        actions.current.playNext();
++        break;
++      case "p":
++        actions.current.playPrevious();
++        break;
++    }
++  });
++};
++
++export const updatePlaylistControls = (art: Artplayer, hasPrevious: boolean, hasNext: boolean) => {
++  [
++    { name: previousControl, visible: hasPrevious },
++    { name: nextControl, visible: hasNext },
++  ].forEach(({ name, visible }) => {
++    const control = art.controls[name] as HTMLElement | undefined;
++    if (control) {
++      control.style.display = visible ? "" : "none";
++    }
++  });
++};
+diff --git a/src/redux/thunks/viewer.ts b/src/redux/thunks/viewer.ts
+index 00ee270..a5313de 100644
+--- a/src/redux/thunks/viewer.ts
++++ b/src/redux/thunks/viewer.ts
+@@ -1,7 +1,7 @@
+ import i18next from "i18next";
+ import { enqueueSnackbar } from "notistack";
+ import { getFileEntityUrl, getFileInfo, sendCreateViewerSession, sendUpdateFile } from "../../api/api.ts";
+-import { FileResponse, Metadata, Viewer, ViewerAction, ViewerType } from "../../api/explorer.ts";
++import { FileResponse, FileType, Metadata, Viewer, ViewerAction, ViewerType } from "../../api/explorer.ts";
+ import { AppError, Code } from "../../api/request.ts";
+ import { DefaultCloseAction } from "../../component/Common/Snackbar/snackbar.tsx";
+ import { canUpdate, getActionOpt } from "../../component/FileManager/ContextMenu/useActionDisplayOpt.ts";
+@@ -704,6 +704,17 @@ export function saveMarkdown(
+ }
+ 
+ const subtitleSuffix = ["ass", "srt", "vrr"];
++// The videos of a listed folder, in the order shown, without unfinished uploads.
++export const getVideoPlaylist = (files: FileResponse[]): FileResponse[] => {
++  const exts = ViewersByID[builtInViewers.video]?.exts ?? [];
++  return files.filter(
++    (f) =>
++      f.type == FileType.file &&
++      exts.includes(fileExtension(f.name) ?? "") &&
++      !f.metadata?.[Metadata.upload_session_id],
++  );
++};
++
+ export function findSubtitleOptions(): AppThunk<FileResponse[]> {
+   return (_dispatch, getState): FileResponse[] => {
+     const {
+diff --git a/src/session/index.ts b/src/session/index.ts
+index 2d68e9c..b08e51d 100644
+--- a/src/session/index.ts
++++ b/src/session/index.ts
+@@ -34,6 +34,7 @@ export enum UserSettings {
+   TimeZone = "time_zone",
+   TreeViewAutoExpand = "tree_view_auto_expand",
+   FolderClickAction = "folder_click_action",
++  VideoAutoplayNext = "video_autoplay_next",
+ }
+ 
+ export const UserSettingsDefault: { [key: string]: any } = {
+@@ -65,6 +66,7 @@ export const UserSettingsDefault: { [key: string]: any } = {
+   [UserSettings.TimeZone]: "Asia/Shanghai",
+   [UserSettings.TreeViewAutoExpand]: true,
+   [UserSettings.FolderClickAction]: "open",
++  [UserSettings.VideoAutoplayNext]: true,
+ };
+ 
+ export interface Session extends LoginResponse {
