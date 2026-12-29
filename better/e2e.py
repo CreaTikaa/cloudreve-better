@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end test of cloudreve-better's "Allow uploads" shares, against a real,
+"""End-to-end test of cloudreve-better's "Allow uploads" and "Allow moving and deleting" shares, against a real,
 empty, throwaway instance. Standard library only.
 
     python3 better/e2e.py http://127.0.0.1:5299 [--media DIR]
@@ -92,6 +92,20 @@ def rename(uri, new, token):
     return req("POST", "/file/rename", {"uri": uri, "new_name": new}, token)
 
 
+def move(uris, dst, token, copy=False):
+    return req("POST", "/file/move", {"uris": uris, "dst": dst, "copy": copy}, token)
+
+
+def delete(uris, token, **opts):
+    return req("DELETE", "/file", dict(uris=uris, **opts), token)
+
+
+def trash(token):
+    """The user's trash: original path -> trash URI."""
+    files = ls("cloudreve://trash", token).get("data", {}).get("files", [])
+    return {urllib.parse.unquote(urllib.parse.urlparse(f["metadata"]["sys:restore_uri"]).path): f["path"] for f in files}
+
+
 def capacity(token):
     return req("GET", "/user/capacity", token=token)["data"]["used"]
 
@@ -106,21 +120,32 @@ def share(uri, token, **opts):
 run = str(int(time.time()))
 owner, friend = login(f"owner{run}@example.com"), login(f"friend{run}@example.com")
 MY = "cloudreve://my"
-for p in ["Rewind", "Rewind/Deadlock", "Rewind/Deadlock/Deep", "Closed"]:
+for p in ["Rewind", "Rewind/Deadlock", "Rewind/Deadlock/Deep", "Closed", "Managed", "Managed/Sub", "Managed/Sub/Deep",
+          "Managed/Trashed", "Managed2", "Private"]:
     req("POST", "/file/create", {"uri": f"{MY}/{p}", "type": "folder"}, owner)
 policy = ls(MY, owner)["data"]["storage_policy"]["id"]
-for p in ["Rewind/b.txt", "Rewind/taken.txt", "Rewind/Deadlock/a.txt", "Closed/c.txt", "solo.txt"]:
+for p in ["Rewind/b.txt", "Rewind/taken.txt", "Rewind/Deadlock/a.txt", "Closed/c.txt", "solo.txt",
+          "Managed/m1.txt", "Managed/m2.txt", "Managed/dup.txt", "Managed/Sub/dup.txt", "Managed/Sub/s.txt",
+          "Managed/Trashed/t.txt", "Managed2/z.txt", "Private/p.txt"]:
     upload(f"{MY}/{p}", owner, b"owner data", policy)
 
 sid, S = share(f"{MY}/Rewind", owner, allow_upload=True)
 cid, C = share(f"{MY}/Closed", owner)
-fid, F = share(f"{MY}/solo.txt", owner, allow_upload=True)
+fid, F = share(f"{MY}/solo.txt", owner, allow_upload=True, allow_manage=True)
+mid, M = share(f"{MY}/Managed", owner, allow_upload=True, allow_manage=True)
+m2id, M2 = share(f"{MY}/Managed2", owner, allow_upload=True, allow_manage=True)
+nid, N = share(f"{MY}/Closed", owner, allow_manage=True)
 
 # ---------------------------------------------------------------- share settings
 mine = {s["id"]: s for s in req("GET", "/share?page_size=50", token=owner)["data"]["shares"]}
 check("owner sees allow_upload on the open share", mine[sid].get("allow_upload") is True)
 check("allow_upload is off on the closed share", not mine[cid].get("allow_upload"))
 check("allow_upload is forced off on a single-file share", not mine[fid].get("allow_upload"))
+
+check("owner sees allow_manage on the managed share", mine[mid].get("allow_manage") is True)
+check("allow_manage is off on the upload-only share", not mine[sid].get("allow_manage"))
+check("allow_manage is forced off without uploads", not mine[nid].get("allow_manage"))
+check("allow_manage is forced off on a single-file share", not mine[fid].get("allow_manage"))
 
 # ---------------------------------------------------------------- capabilities
 for sub in ["", "/Deadlock", "/Deadlock/Deep"]:
@@ -190,6 +215,79 @@ check("friend cannot upload into a single-file share", upload(f"{F}/x.txt", frie
 check("anonymous visitor cannot upload", upload(f"{S}/anon.txt", None, policy=spol) != 0)
 check("anonymous visitor cannot rename", rename(f"{S}/b.txt", "anon.txt", None)["code"] != 0)
 check("nothing anonymous reached the owner", "anon.txt" not in names(f"{MY}/Rewind", owner))
+
+# ---------------------------------------------------------------- move and delete in a managed share
+OM = f"{MY}/Managed"
+for sub in ["", "/Sub", "/Sub/Deep"]:
+    c = caps(ls(M + sub, friend))
+    check(f"managed share: friend may add, rename and delete in {sub or '/'}",
+          {CAP_CREATE, CAP_UPLOAD, CAP_RENAME, CAP_SOFT_DELETE} <= c, sorted(c))
+    check(f"managed share: no permanent delete, no sharing in {sub or '/'}", not c & {CAP_DELETE, CAP_SHARE}, sorted(c))
+check("managed share: friend uploads", upload(f"{M}/up.txt", friend, policy=spol) == 0)
+r = move([f"{M}/m1.txt", f"{M}/up.txt"], f"{M}/Sub", friend)
+check("friend moves two files into a subfolder", r["code"] == 0 and {"m1.txt", "up.txt"} <= set(names(f"{OM}/Sub", owner))
+      and not {"m1.txt", "up.txt"} & set(names(OM, owner)), r)
+r = move([f"{M}/Sub/m1.txt"], M, friend)
+check("friend moves a file back to the share's root", r["code"] == 0 and "m1.txt" in names(OM, owner), r)
+r = move([f"{M}/Sub/Deep"], f"{M}/Trashed", friend)
+check("friend moves a folder", r["code"] == 0 and "Deep" in names(f"{OM}/Trashed", owner), r)
+r = rename(f"{M}/m2.txt", "m2-renamed.txt", friend)
+check("friend renames in the managed share", r["code"] == 0 and "m2-renamed.txt" in names(OM, owner), r)
+
+r = move([f"{M}/dup.txt"], f"{M}/Sub", friend)
+check("moving never replaces a file of the same name", r["code"] != 0 and "dup.txt" in names(OM, owner)
+      and "dup.txt" in names(f"{OM}/Sub", owner))
+check("friend cannot move a folder into itself", move([f"{M}/Trashed"], f"{M}/Trashed/Deep", friend)["code"] != 0
+      and "Trashed" in names(OM, owner))
+check("friend cannot move the shared folder itself", move([M], f"{M}/Sub", friend)["code"] != 0
+      and "Managed" in names(MY, owner))
+check("friend cannot move out to their own files", move([f"{M}/m1.txt"], MY, friend)["code"] != 0
+      and "m1.txt" in names(OM, owner))
+check("friend cannot copy out to their own files", move([f"{M}/m1.txt"], MY, friend, copy=True)["code"] != 0
+      and "m1.txt" not in names(MY, friend))
+check("friend cannot copy within the share", move([f"{M}/m1.txt"], f"{M}/Sub", friend, copy=True)["code"] != 0
+      and "m1.txt" not in names(f"{OM}/Sub", owner))
+check("friend cannot move to another managed share", move([f"{M}/m1.txt"], M2, friend)["code"] != 0
+      and "m1.txt" in names(OM, owner) and names(f"{MY}/Managed2", owner) == ["z.txt"])
+check("friend cannot move from an upload-only share", move([f"{S}/b.txt"], M, friend)["code"] != 0
+      and "b.txt" in names(f"{MY}/Rewind", owner))
+upload(f"{MY}/mine.txt", friend, policy=ls(MY, friend)["data"]["storage_policy"]["id"])
+check("friend cannot move their own file into the share", move([f"{MY}/mine.txt"], M, friend)["code"] != 0
+      and "mine.txt" in names(MY, friend))
+for esc in [f"{M}/../Private", f"{M}/Sub/../../Private", f"{M}/%2e%2e/Private"]:
+    check(f"friend cannot reach outside the share ({esc[len(M):]})", move([f"{M}/m1.txt"], esc, friend)["code"] != 0
+          and delete([f"{esc}/p.txt"], friend)["code"] != 0 and names(f"{MY}/Private", owner) == ["p.txt"]
+          and "m1.txt" in names(OM, owner))
+
+r = delete([f"{M}/m1.txt"], friend, skip_soft_delete=True)
+check("friend cannot delete permanently", r["code"] != 0 and "m1.txt" in names(OM, owner), r)
+check("friend cannot delete the shared folder itself", delete([M], friend)["code"] != 0 and "Managed" in names(MY, owner))
+check("anonymous visitor cannot delete", delete([f"{M}/m1.txt"], None)["code"] != 0 and "m1.txt" in names(OM, owner))
+check("anonymous visitor cannot move", move([f"{M}/m1.txt"], f"{M}/Sub", None)["code"] != 0 and "m1.txt" in names(OM, owner))
+check("manage without uploads grants nothing", delete([f"{N}/c.txt"], friend)["code"] != 0
+      and rename(f"{N}/c.txt", "n.txt", friend)["code"] != 0 and names(f"{MY}/Closed", owner) == ["c.txt"])
+check("nothing can be deleted through a single-file share", delete([f"{F}/solo.txt"], friend)["code"] != 0
+      and "solo.txt" in names(MY, owner))
+
+r = delete([f"{M}/m1.txt", f"{M}/Trashed", f"{M}/Sub/up.txt"], friend)
+check("friend deletes files and a folder", r["code"] == 0 and not {"m1.txt", "Trashed"} & set(names(OM, owner))
+      and "up.txt" not in names(f"{OM}/Sub", owner), r)
+bin_ = trash(owner)
+check("they are in the owner's trash", {"/Managed/m1.txt", "/Managed/Trashed", "/Managed/Sub/up.txt"} <= set(bin_), bin_)
+check("the friend's own trash stays empty", trash(friend) == {})
+theirs = [bin_[p] for p in ("/Managed/m1.txt", "/Managed/Trashed") if p in bin_]
+check("friend cannot empty the owner's trash", delete(theirs, friend, skip_soft_delete=True)["code"] != 0
+      and req("POST", "/file/restore", {"uris": theirs}, friend)["code"] != 0 and trash(owner) == bin_)
+r = req("POST", "/file/restore", {"uris": theirs}, owner)
+check("owner restores them where they were", r["code"] == 0 and {"m1.txt", "Trashed"} <= set(names(OM, owner))
+      and names(f"{OM}/Trashed", owner) == ["Deep", "t.txt"], r)
+
+# Turning it off takes effect on the next request, uploads stay on.
+req("POST", f"/share/{mid}", {"uri": OM, "allow_upload": True}, owner)
+check("turned off: friend can no longer delete", delete([f"{M}/m1.txt"], friend)["code"] != 0 and "m1.txt" in names(OM, owner))
+check("turned off: friend can no longer move", move([f"{M}/m1.txt"], f"{M}/Sub", friend)["code"] != 0
+      and "m1.txt" in names(OM, owner))
+check("turned off: friend can still upload", upload(f"{M}/later.txt", friend, policy=spol) == 0)
 
 # ---------------------------------------------------------------- storage path variables
 # The owner is the instance's first user, hence its admin. better/run-e2e.sh checks

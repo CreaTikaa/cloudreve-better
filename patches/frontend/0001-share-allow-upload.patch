@@ -1,54 +1,84 @@
 diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
-index 57d9cea..856fdd7 100644
+index 57d9cea..79ef262 100644
 --- a/public/locales/en-US/application.json
 +++ b/public/locales/en-US/application.json
-@@ -621,6 +621,8 @@
+@@ -548,6 +548,7 @@
+     "deleteOneDescription": "Are you sure to move <0>{{name}}</0> to trash bin?",
+     "deleteMultipleDescription": "Are you sure to move those {{num}} objects to trash bin?",
+     "deleteOneDescriptionHard": "Are you sure to permanently delete <0>{{name}}</0>?",
++    "trashOfShareOwner": "Deleted items go to the trash bin of the owner of this share. Only the owner can restore them.",
+     "trashRetention": "Files in the trash bin will be deleted after <0>{{num}}</0>.",
+     "deleteMultipleDescriptionHard": "Are you sure to permanently delete those {{num}} objects?",
+     "newRemoteDownloadTitle": "New remote download task",
+@@ -621,6 +622,10 @@
      "unlinkOnlyDes": "Delete file records only, physical files will not be deleted.",
      "shareView": "Share view setting",
      "shareViewDes": "If selected, other users can see your view setting (layout, sorting, etc.) saved on the server server when accessing this shared folder.",
 +    "shareAllowUpload": "Allow uploads",
-+    "shareAllowUploadDes": "If selected, logged-in users who open this link can upload files and folders and create folders here. They can also rename files and folders inside it, but cannot overwrite or delete anything. Uploaded files belong to you and count against your storage.",
++    "shareAllowUploadDes": "If selected, logged-in users who open this link can upload files and folders and create folders here. They can also rename files and folders inside it, but cannot overwrite, move or delete anything. Uploaded files belong to you and count against your storage.",
++    "shareAllowManage": "Allow moving and deleting",
++    "shareAllowManageDes": "If selected, the same users can also move files and folders within this shared folder and delete them, including yours. Deleted items go to your trash bin, where only you can restore them. Turns on \"Allow uploads\" too.",
      "showReadme": "Show README file",
      "showReadmeDes": "If selected, the <0>README.md</0> file (case-sensitive) in the directory will be automatically displayed for visitors.",
      "viewSetting": "View setting",
 diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
-index 4e0af00..28e9c21 100644
+index 4e0af00..3b48765 100644
 --- a/public/locales/fr-FR/application.json
 +++ b/public/locales/fr-FR/application.json
-@@ -674,6 +674,8 @@
+@@ -601,6 +601,7 @@
+     "deleteOneDescription": "Êtes-vous sûr de vouloir déplacer <0>{{name}}</0> vers la corbeille ?",
+     "deleteMultipleDescription": "Êtes-vous sûr de vouloir déplacer ces {{num}} objets vers la corbeille ?",
+     "deleteOneDescriptionHard": "Êtes-vous sûr de vouloir supprimer définitivement <0>{{name}}</0> ?",
++    "trashOfShareOwner": "Les éléments supprimés vont dans la corbeille du propriétaire de ce partage. Lui seul peut les restaurer.",
+     "trashRetention": "Les fichiers dans la corbeille seront supprimés après <0>{{num}}</0>.",
+     "deleteMultipleDescriptionHard": "Êtes-vous sûr de vouloir supprimer définitivement ces {{num}} objets ?",
+     "newRemoteDownloadTitle": "Nouvelle tâche de téléchargement distant",
+@@ -674,6 +675,10 @@
      "unlinkOnlyDes": "Supprimer uniquement les enregistrements de fichiers, les fichiers physiques ne seront pas supprimés",
      "shareView": "Paramètre de vue de partage",
      "shareViewDes": "Si sélectionné, les autres utilisateurs peuvent voir votre paramètre de vue (disposition, tri, etc.) enregistré sur le serveur lors de l'accès à ce dossier partagé.",
 +    "shareAllowUpload": "Autoriser l'envoi de fichiers",
-+    "shareAllowUploadDes": "Si sélectionné, les utilisateurs connectés qui ouvrent ce lien peuvent y envoyer des fichiers et des dossiers, et y créer des dossiers. Ils peuvent aussi renommer les fichiers et dossiers qu'il contient, mais ne peuvent rien écraser ni supprimer. Les fichiers envoyés vous appartiennent et sont décomptés de votre espace de stockage.",
++    "shareAllowUploadDes": "Si sélectionné, les utilisateurs connectés qui ouvrent ce lien peuvent y envoyer des fichiers et des dossiers, et y créer des dossiers. Ils peuvent aussi renommer les fichiers et dossiers qu'il contient, mais ne peuvent rien écraser, déplacer ni supprimer. Les fichiers envoyés vous appartiennent et sont décomptés de votre espace de stockage.",
++    "shareAllowManage": "Autoriser le déplacement et la suppression",
++    "shareAllowManageDes": "Si sélectionné, ces mêmes utilisateurs peuvent aussi déplacer les fichiers et dossiers à l'intérieur de ce dossier partagé et les supprimer, y compris les vôtres. Les éléments supprimés vont dans votre corbeille, d'où vous seul pouvez les restaurer. Active aussi « Autoriser l'envoi de fichiers ».",
      "showReadme": "Afficher le fichier README",
      "showReadmeDes": "Si sélectionné, le fichier <0>README.md</0> (sensible à la casse) dans le répertoire sera automatiquement affiché pour les visiteurs.",
      "viewSetting": "Paramètre de vue",
 diff --git a/src/api/explorer.ts b/src/api/explorer.ts
-index 5e828d5..db9b25c 100644
+index 5e828d5..786ef6a 100644
 --- a/src/api/explorer.ts
 +++ b/src/api/explorer.ts
-@@ -77,6 +77,7 @@ export interface Share {
+@@ -77,6 +77,8 @@ export interface Share {
    expires?: string;
    is_private?: boolean;
    share_view?: boolean;
 +  allow_upload?: boolean;
++  allow_manage?: boolean;
    remain_downloads?: number;
    created_at?: string;
    url: string;
-@@ -309,6 +310,7 @@ export interface ShareCreateService {
+@@ -309,6 +311,8 @@ export interface ShareCreateService {
    expire?: number;
    share_view?: boolean;
    show_readme?: boolean;
 +  allow_upload?: boolean;
++  allow_manage?: boolean;
    note?: string;
  }
  
 diff --git a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
-index a2e1e62..64ffe8e 100644
+index a2e1e62..412333b 100644
 --- a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
 +++ b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
-@@ -117,9 +117,13 @@ export const getActionOpt = (
+@@ -8,6 +8,7 @@ import { ExpandedViewerSetting } from "../../../redux/thunks/viewer.ts";
+ import SessionManager from "../../../session";
+ import { fileExtension } from "../../../util";
+ import Boolset from "../../../util/boolset.ts";
++import { canManageInShare } from "../../../util/permission.ts";
+ import CrUri, { Filesystem } from "../../../util/uri.ts";
+ import { FileManagerIndex } from "../FileManager.tsx";
+ 
+@@ -117,9 +118,13 @@ export const getActionOpt = (
      }
  
      const parentCap = new Boolset(parent.capability);
@@ -65,7 +95,15 @@ index a2e1e62..64ffe8e 100644
      if (display.showCreateFile) {
        const allViewers = Object.entries(ViewersByID);
        for (let i = 0; i < allViewers.length; i++) {
-@@ -205,9 +209,12 @@ export const getActionOpt = (
+@@ -199,15 +204,19 @@ export const getActionOpt = (
+ 
+   const firstFileSuffix = fileExtension(targets[0]?.name ?? "");
+   display.showPin = !display.hasTrashFile && targets.length == 1 && display.hasFolder;
++  const manageInShare = targets.length > 0 && targets.every(canManageInShare);
+   display.showDelete =
+-    display.hasUpdatable &&
++    (display.hasUpdatable || manageInShare) &&
+     display.orCapability &&
      (display.orCapability.enabled(NavigatorCapability.soft_delete) ||
        display.orCapability.enabled(NavigatorCapability.delete_file));
    display.showRestore = display.andCapability?.enabled(NavigatorCapability.restore);
@@ -79,23 +117,114 @@ index a2e1e62..64ffe8e 100644
      display.orCapability &&
      display.orCapability.enabled(NavigatorCapability.rename_file);
    display.showCopy = display.hasUpdatable && !!display.orCapability;
+@@ -221,7 +230,7 @@ export const getActionOpt = (
+     display.orCapability.enabled(NavigatorCapability.share) &&
+     (!targets[0].metadata ||
+       (!targets[0].metadata[Metadata.share_redirect] && !targets[0].metadata[Metadata.restore_uri]));
+-  display.showMove = display.hasUpdatable && !!display.orCapability;
++  display.showMove = (display.hasUpdatable || manageInShare) && !!display.orCapability;
+   display.showTags =
+     display.hasUpdatable && display.orCapability && display.orCapability.enabled(NavigatorCapability.update_metadata);
+   display.showChangeFolderColor =
+diff --git a/src/component/FileManager/Dialogs/DeleteConfirmation.tsx b/src/component/FileManager/Dialogs/DeleteConfirmation.tsx
+index c00d229..ed61877 100644
+--- a/src/component/FileManager/Dialogs/DeleteConfirmation.tsx
++++ b/src/component/FileManager/Dialogs/DeleteConfirmation.tsx
+@@ -10,6 +10,7 @@ import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
+ import { deleteDialogPromisePool } from "../../../redux/thunks/dialog.ts";
+ import SessionManager from "../../../session";
+ import { formatDuration } from "../../../util/datetime.ts";
++import CrUri, { Filesystem } from "../../../util/uri.ts";
+ import { SmallFormControlLabel } from "../../Common/StyledComponents.tsx";
+ import DialogAccordion from "../../Dialogs/DialogAccordion.tsx";
+ import DraggableDialog, { StyledDialogContentText } from "../../Dialogs/DraggableDialog.tsx";
+@@ -25,7 +26,7 @@ const DeleteConfirmation = () => {
+   const dispatch = useAppDispatch();
+ 
+   const [unlink, setUnlink] = useState(false);
+-  const [skipSoftDelete, setSkipSoftDelete] = useState(false);
++  const [skipSoftDeleteChecked, setSkipSoftDelete] = useState(false);
+ 
+   const open = useAppSelector((state) => state.fileManager[0].deleteFileModalOpen);
+   const targets = useAppSelector((state) => state.fileManager[0].deleteFileModalSelected);
+@@ -40,6 +41,14 @@ const DeleteConfirmation = () => {
+     return false;
+   }, [targets]);
+ 
++  // Files deleted through a share always go to its owner's trash, whatever was
++  // checked the last time this dialog was open.
++  const inShare = useMemo(
++    () => !!targets && targets.some((target) => new CrUri(target.path).fs() == Filesystem.share),
++    [targets],
++  );
++  const skipSoftDelete = skipSoftDeleteChecked && !inShare;
++
+   const onClose = useCallback(() => {
+     dispatch(
+       setFileDeleteModal({
+@@ -60,14 +69,14 @@ const DeleteConfirmation = () => {
+   const onAccept = useCallback(() => {
+     if (promiseId) {
+       deleteDialogPromisePool[promiseId]?.resolve({
+-        unlink,
++        unlink: unlink && !inShare,
+         skip_soft_delete: singleFilePermanently || multipleFilesPermanently ? true : skipSoftDelete,
+       });
+     }
+-  }, [promiseId, unlink, skipSoftDelete, singleFilePermanently, multipleFilesPermanently]);
++  }, [promiseId, unlink, inShare, skipSoftDelete, singleFilePermanently, multipleFilesPermanently]);
+ 
+   const permission = SessionManager.currentUserGroupPermission();
+-  const showSkipSoftDeleteOption = !hasTrashFiles;
++  const showSkipSoftDeleteOption = !hasTrashFiles && !inShare;
+   const showUnlinkOption = (skipSoftDelete || hasTrashFiles) && permission.enabled(GroupPermission.advance_delete);
+   const showAdvanceOptions = showUnlinkOption || showSkipSoftDeleteOption;
+ 
+@@ -111,12 +120,16 @@ const DeleteConfirmation = () => {
+               )}
+             <Collapse in={singleFileToTrash || multipleFilesToTrash}>
+               <Alert sx={{ mt: 1 }} severity="info">
+-                <Trans
+-                  i18nKey="application:modals.trashRetention"
+-                  ns={"application"}
+-                  values={{ num: formatDuration(dayjs.duration((group?.trash_retention ?? 0) * 1000)) }}
+-                  components={[<strong key={0} />]}
+-                />
++                {inShare ? (
++                  t("application:modals.trashOfShareOwner")
++                ) : (
++                  <Trans
++                    i18nKey="application:modals.trashRetention"
++                    ns={"application"}
++                    values={{ num: formatDuration(dayjs.duration((group?.trash_retention ?? 0) * 1000)) }}
++                    components={[<strong key={0} />]}
++                  />
++                )}
+               </Alert>
+             </Collapse>
+           </StyledDialogContentText>
 diff --git a/src/component/FileManager/Dialogs/Share/ShareDialog.tsx b/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
-index e2f80c1..eaba566 100644
+index e2f80c1..4c8e45b 100644
 --- a/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
 +++ b/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
-@@ -47,6 +47,7 @@ const shareToSetting = (share: ShareModel, t: TFunction): ShareSetting => {
+@@ -47,6 +47,8 @@ const shareToSetting = (share: ShareModel, t: TFunction): ShareSetting => {
      use_custom_password: true,
      share_view: share.share_view,
      show_readme: share.show_readme,
 +    allow_upload: share.allow_upload,
++    allow_manage: share.allow_manage,
      downloads: share.remain_downloads != undefined && share.remain_downloads > 0,
      note_enabled: !!share.note,
      note: share.note ?? "",
 diff --git a/src/component/FileManager/Dialogs/Share/ShareSetting.tsx b/src/component/FileManager/Dialogs/Share/ShareSetting.tsx
-index 03f201c..1534b99 100644
+index 03f201c..84c9d19 100644
 --- a/src/component/FileManager/Dialogs/Share/ShareSetting.tsx
 +++ b/src/component/FileManager/Dialogs/Share/ShareSetting.tsx
-@@ -29,6 +29,7 @@ import Eye from "../../../Icons/Eye.tsx";
+@@ -26,9 +26,11 @@ import { FilledTextField, SmallFormControlLabel } from "../../../Common/StyledCo
+ import BookInformation from "../../../Icons/BookInformation.tsx";
+ import ClockArrowDownload from "../../../Icons/ClockArrowDownload.tsx";
+ import Eye from "../../../Icons/Eye.tsx";
++import FolderArrowRightOutlined from "../../../Icons/FolderArrowRightOutlined.tsx";
  import TableSettingsOutlined from "../../../Icons/TableSettings.tsx";
  import Tag from "../../../Icons/Tag.tsx";
  import Timer from "../../../Icons/Timer.tsx";
@@ -103,25 +232,49 @@ index 03f201c..1534b99 100644
  
  const Accordion = styled(MuiAccordion)(() => ({
    border: "0px solid rgba(0, 0, 0, .125)",
-@@ -81,6 +82,7 @@ export interface ShareSetting {
+@@ -81,6 +83,8 @@ export interface ShareSetting {
    password?: string;
    share_view?: boolean;
    show_readme?: boolean;
 +  allow_upload?: boolean;
++  allow_manage?: boolean;
    downloads?: boolean;
    expires?: boolean;
    note_enabled?: boolean;
-@@ -137,7 +139,8 @@ const ShareSettingContent = ({ setting, file, editing, onSettingChange }: ShareS
+@@ -137,12 +141,30 @@ const ShareSettingContent = ({ setting, file, editing, onSettingChange }: ShareS
    };
  
    const handleCheck =
 -    (prop: "is_private" | "share_view" | "show_readme" | "expires" | "downloads" | "note_enabled") => () => {
-+    (prop: "is_private" | "share_view" | "show_readme" | "allow_upload" | "expires" | "downloads" | "note_enabled") =>
++    (
++      prop:
++        | "is_private"
++        | "share_view"
++        | "show_readme"
++        | "allow_upload"
++        | "allow_manage"
++        | "expires"
++        | "downloads"
++        | "note_enabled",
++    ) =>
 +    () => {
        if (!setting[prop]) {
          handleExpand(prop === "note_enabled" ? "note" : prop)(null, true);
        }
-@@ -237,6 +240,20 @@ const ShareSettingContent = ({ setting, file, editing, onSettingChange }: ShareS
+ 
+-      onSettingChange({ ...setting, [prop]: !setting[prop] });
++      const updated = { ...setting, [prop]: !setting[prop] };
++      // Moving and deleting come on top of uploads, never alone.
++      if (prop === "allow_manage" && updated.allow_manage) {
++        updated.allow_upload = true;
++      } else if (prop === "allow_upload" && !updated.allow_upload) {
++        updated.allow_manage = false;
++      }
++      onSettingChange(updated);
+     };
+ 
+   return (
+@@ -237,6 +259,34 @@ const ShareSettingContent = ({ setting, file, editing, onSettingChange }: ShareS
                <Trans i18nKey="application:modals.showReadmeDes" components={[<Code />]} />
              </AccordionDetails>
            </Accordion>
@@ -139,11 +292,46 @@ index 03f201c..1534b99 100644
 +            </AccordionSummary>
 +            <AccordionDetails>{t("application:modals.shareAllowUploadDes")}</AccordionDetails>
 +          </Accordion>
++          <Accordion expanded={expanded === "allow_manage"} onChange={handleExpand("allow_manage")}>
++            <AccordionSummary aria-controls="panel1a-content" id="panel1a-header">
++              <StyledListItemButton>
++                <ListItemIcon>
++                  <FolderArrowRightOutlined />
++                </ListItemIcon>
++                <ListItemText primary={t("application:modals.shareAllowManage")} />
++                <ListItemSecondaryAction>
++                  <Checkbox checked={!!setting.allow_manage} onChange={handleCheck("allow_manage")} />
++                </ListItemSecondaryAction>
++              </StyledListItemButton>
++            </AccordionSummary>
++            <AccordionDetails>{t("application:modals.shareAllowManageDes")}</AccordionDetails>
++          </Accordion>
          </>
        )}
        <Accordion expanded={expanded === "expires"} onChange={handleExpand("expires")}>
+diff --git a/src/component/FileManager/Dnd/DndWrappedFile.tsx b/src/component/FileManager/Dnd/DndWrappedFile.tsx
+index a976fca..565ead2 100644
+--- a/src/component/FileManager/Dnd/DndWrappedFile.tsx
++++ b/src/component/FileManager/Dnd/DndWrappedFile.tsx
+@@ -9,6 +9,7 @@ import { getFileLinkedUri, mergeRefs } from "../../../util";
+ 
+ import { useTheme } from "@mui/material/styles";
+ import useMediaQuery from "@mui/material/useMediaQuery";
++import { canManageInShare } from "../../../util/permission.ts";
+ import CrUri, { Filesystem } from "../../../util/uri.ts";
+ import { FileBlockProps } from "../Explorer/Explorer.tsx";
+ import { FileManagerIndex } from "../FileManager.tsx";
+@@ -66,7 +67,7 @@ export const useFileDrag = ({ file, includeSelected, dropUri }: UseFileDragProps
+       }
+ 
+       const crUri = new CrUri(file.path);
+-      return file.owned && crUri.fs() != Filesystem.share;
++      return (file.owned && crUri.fs() != Filesystem.share) || canManageInShare(file);
+     },
+     collect: (monitor) => ({
+       isDragging: monitor.isDragging(),
 diff --git a/src/redux/thunks/share.ts b/src/redux/thunks/share.ts
-index 5b046b8..ea4adfc 100644
+index 5b046b8..528f4ec 100644
 --- a/src/redux/thunks/share.ts
 +++ b/src/redux/thunks/share.ts
 @@ -1,7 +1,7 @@
@@ -155,11 +343,47 @@ index 5b046b8..ea4adfc 100644
  import { DefaultCloseAction, OpenReadMeAction } from "../../component/Common/Snackbar/snackbar.tsx";
  import { ShareSetting } from "../../component/FileManager/Dialogs/Share/ShareSetting.tsx";
  import { getPaginationState } from "../../component/FileManager/Pagination/PaginationFooter.tsx";
-@@ -32,6 +32,7 @@ export function createOrUpdateShareLink(
+@@ -32,6 +32,8 @@ export function createOrUpdateShareLink(
        password: setting.password,
        share_view: setting.share_view,
        show_readme: setting.show_readme,
 +      allow_upload: file.type == FileType.folder ? setting.allow_upload : undefined,
++      allow_manage: file.type == FileType.folder && setting.allow_upload ? setting.allow_manage : undefined,
        downloads: setting.downloads && setting.downloads_val.value > 0 ? setting.downloads_val.value : undefined,
        expire: setting.expires && setting.expires_val.value > 0 ? setting.expires_val.value : undefined,
        note: trimmedNote || undefined,
+diff --git a/src/util/permission.ts b/src/util/permission.ts
+index 65da44d..2b6e5b3 100644
+--- a/src/util/permission.ts
++++ b/src/util/permission.ts
+@@ -1,6 +1,19 @@
+-import { FileResponse } from "../api/explorer.ts";
++import { FileResponse, NavigatorCapability } from "../api/explorer.ts";
++import Boolset from "./boolset.ts";
+ import CrUri, { Filesystem } from "./uri.ts";
+ 
++// canManageInShare checks if the file sits inside someone's share that lets the current user
++// move and delete what's in it. The server grants soft_delete in a share only in that case.
++export function canManageInShare(file: FileResponse): boolean {
++  const uri = new CrUri(file.path);
++  return (
++    uri.fs() == Filesystem.share &&
++    !uri.is_root() &&
++    !!file.capability &&
++    new Boolset(file.capability).enabled(NavigatorCapability.soft_delete)
++  );
++}
++
+ // canCopyMoveTo checks if the files can be copied or moved to the destination.
+ export function canCopyMoveTo(files: FileResponse[], dst: string, isCopy: boolean): boolean {
+   const dstUri = new CrUri(dst);
+@@ -13,6 +26,9 @@ export function canCopyMoveTo(files: FileResponse[], dst: string, isCopy: boolea
+         return dstUri.fs() == Filesystem.my || dstUri.fs() == Filesystem.trash;
+       case Filesystem.trash:
+         return dstUri.fs() == Filesystem.my;
++      case Filesystem.share:
++        // Only within the same share
++        return dstUri.fs() == Filesystem.share && srcUri.id() == dstUri.id() && files.every(canManageInShare);
+     }
+   }
+ 

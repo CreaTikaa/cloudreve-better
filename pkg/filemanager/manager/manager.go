@@ -124,6 +124,7 @@ type (
 		ShareView       bool
 		ShowReadMe      bool
 		AllowUpload     bool
+		AllowManage     bool
 		Note            string
 	}
 

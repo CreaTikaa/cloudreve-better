@@ -269,7 +269,9 @@ func (f *DBFS) SoftDelete(ctx context.Context, path ...*fs.URI) error {
 			continue
 		}
 
-		if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && target.Owner().ID != f.user.ID {
+		// Shares that allow it let visitors delete what's inside them. It goes to the owner's
+		// trash. The shared folder itself is the share's root, refused just below.
+		if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && target.Owner().ID != f.user.ID && !f.shareManageAllowed(navigator) {
 			ae.Add(p.String(), fs.ErrOwnerOnly.WithError(fmt.Errorf("only file owner can delete file without trash bin")))
 			continue
 		}
@@ -542,7 +544,9 @@ func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCo
 		return nil, fmt.Errorf("faield to get destination folder: %w", err)
 	}
 
-	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && destination.Owner().ID != f.user.ID {
+	// Shares that allow it let visitors move items, but only within that same share.
+	moveInShare := !isCopy && f.shareManageAllowed(dstNavigator)
+	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && destination.Owner().ID != f.user.ID && !moveInShare {
 		return nil, fs.ErrOwnerOnly
 	}
 
@@ -566,7 +570,8 @@ func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCo
 		}
 
 		// Check fs capability
-		if !canMoveOrCopyTo(p, dst, isCopy) {
+		withinShare := moveInShare && navigator == dstNavigator
+		if !canMoveOrCopyTo(p, dst, isCopy) && !withinShare {
 			ae.Add(p.String(), fs.ErrNotSupportedAction.WithError(fmt.Errorf("cannot move or copy file form %s to %s", p.String(), dst.String())))
 			continue
 		}
@@ -578,7 +583,7 @@ func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCo
 			continue
 		}
 
-		if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && target.Owner().ID != f.user.ID {
+		if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && target.Owner().ID != f.user.ID && !withinShare {
 			ae.Add(p.String(), fs.ErrOwnerOnly)
 			continue
 		}

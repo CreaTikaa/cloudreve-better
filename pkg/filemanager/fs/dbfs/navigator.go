@@ -150,6 +150,24 @@ func init() {
 		NavigatorCapabilityUploadFile:     true,
 		NavigatorCapabilityRenameFile:     true,
 	}, shareUploadNavigatorCapability)
+	// Same as shareUploadNavigatorCapability, plus deleting to the owner's trash. Moving has
+	// no capability of its own (see DBFS.MoveOrCopy). NavigatorCapabilityDeleteFile, which
+	// deletes permanently, is left out on purpose: the owner can always restore.
+	// Used when the share also allows moving and deleting (see shareNavigator.manageAllowed).
+	boolset.Sets(map[NavigatorCapability]bool{
+		NavigatorCapabilityDownloadFile:   true,
+		NavigatorCapabilityListChildren:   true,
+		NavigatorCapabilityGenerateThumb:  true,
+		NavigatorCapabilityLockFile:       true,
+		NavigatorCapabilityInfo:           true,
+		NavigatorCapabilityVersionControl: true,
+		NavigatorCapabilityEnterFolder:    true,
+		NavigatorCapabilityModifyProps:    true,
+		NavigatorCapabilityCreateFile:     true,
+		NavigatorCapabilityUploadFile:     true,
+		NavigatorCapabilityRenameFile:     true,
+		NavigatorCapabilitySoftDelete:     true,
+	}, shareManageNavigatorCapability)
 	boolset.Sets(map[NavigatorCapability]bool{
 		NavigatorCapabilityListChildren: true,
 		NavigatorCapabilityDeleteFile:   true,

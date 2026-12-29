@@ -29,6 +29,7 @@ const (
 var (
 	shareNavigatorCapability       = &boolset.BooleanSet{}
 	shareUploadNavigatorCapability = &boolset.BooleanSet{}
+	shareManageNavigatorCapability = &boolset.BooleanSet{}
 )
 
 // NewShareNavigator creates a navigator for user's "shared" file system.
@@ -287,9 +288,17 @@ func (n *shareNavigator) uploadAllowed() bool {
 	return n.owner != nil && n.user.ID != n.owner.ID
 }
 
+// manageAllowed reports whether the current user may also move items inside this share
+// and delete them to the owner's trash. It extends uploadAllowed, with the same limits.
+func (n *shareNavigator) manageAllowed() bool {
+	return n.uploadAllowed() && n.share.Props.AllowManage
+}
+
 func (n *shareNavigator) Capabilities(isSearching bool) *fs.NavigatorProps {
 	capability := shareNavigatorCapability
-	if n.uploadAllowed() {
+	if n.manageAllowed() {
+		capability = shareManageNavigatorCapability
+	} else if n.uploadAllowed() {
 		capability = shareUploadNavigatorCapability
 	}
 

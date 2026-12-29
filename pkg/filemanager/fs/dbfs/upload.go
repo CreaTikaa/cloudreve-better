@@ -469,7 +469,7 @@ func (f *DBFS) CancelUploadSession(ctx context.Context, path *fs.URI, sessionID 
 
 	if len(filePrivate.Entities()) == 1 {
 		if viaShare {
-			// f.Delete would require the share to allow deleting, which it never does.
+			// f.Delete deletes permanently, which a share never allows.
 			// This placeholder was created by this very upload session (checked above)
 			// and is already locked, so remove it directly.
 			entities, indexToDelete, err := f.deleteFiles(ctx, []*File{filePrivate}, nil, nil)

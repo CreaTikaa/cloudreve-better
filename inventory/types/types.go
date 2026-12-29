@@ -229,6 +229,9 @@ type (
 		Note string `json:"note,omitempty"`
 		// Whether logged-in visitors may upload new files and create folders in this shared folder
 		AllowUpload bool `json:"allow_upload,omitempty"`
+		// Whether those visitors may also move items inside this shared folder and delete them
+		// (to the owner's trash). Only effective together with AllowUpload.
+		AllowManage bool `json:"allow_manage,omitempty"`
 	}
 
 	OAuthClientProps struct {

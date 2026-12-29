@@ -28,6 +28,7 @@ type (
 		ShareView       bool   `json:"share_view"`
 		ShowReadMe      bool   `json:"show_readme"`
 		AllowUpload     bool   `json:"allow_upload"`
+		AllowManage     bool   `json:"allow_manage"`
 		Note            string `json:"note" binding:"omitempty,max=100"`
 	}
 	ShareCreateParamCtx struct{}
@@ -93,6 +94,7 @@ func (service *ShareCreateService) Upsert(c *gin.Context, existed int) (string, 
 		ShareView:       service.ShareView,
 		ShowReadMe:      service.ShowReadMe,
 		AllowUpload:     service.AllowUpload,
+		AllowManage:     service.AllowManage,
 		Note:            service.Note,
 	})
 	if err != nil {

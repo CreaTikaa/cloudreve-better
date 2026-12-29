@@ -12,7 +12,7 @@ The share dialog gets an **Allow uploads** checkbox (off by default, folders onl
 - create folders in it,
 - rename any file or folder inside it (not the shared folder itself).
 
-They still **cannot** overwrite, move or delete anything, and anonymous visitors can never upload. Uploaded files belong to the share's owner and count against the owner's storage.
+They still **cannot** overwrite, move or delete anything (see the next option), and anonymous visitors can never upload. Uploaded files belong to the share's owner and count against the owner's storage.
 
 How it works:
 
@@ -23,7 +23,28 @@ How it works:
 - Background work: thumbnails generated for a visitor (a system write that bypasses the owner check) are not caught by the no-overwrite guard, and media info of files uploaded through a share is extracted as the owner, on the owner's path (`pkg/filemanager/manager/mediameta.go`).
 - Frontend: `patches/frontend/0001-share-allow-upload.patch`, applied to the `assets` submodule at build time.
 
-Known limit: an already-open share page may keep its upload rights for up to 5 minutes (`ContextHintTTL`) after the toggle is turned off.
+An open page may keep showing the buttons after an option is turned off, but the server checks the share's current settings on every request.
+
+### "Allow moving and deleting" on shared folders
+
+A second checkbox, **Allow moving and deleting** (off by default, turns on "Allow uploads" too). The same logged-in users can then also:
+
+- move files and folders within the shared folder (menu or drag and drop),
+- delete files and folders inside it, including the owner's.
+
+Limits:
+
+- Deleted items go to the **owner's trash bin**, where only the owner can restore them, until the owner's group's trash retention expires (7 days by default). Permanent deletion through a share is always refused.
+- Moves stay inside that one share: never to or from the visitor's own files or another share, and never onto an existing name.
+- The shared folder itself cannot be moved, renamed or deleted. Copying is not possible.
+- It applies to everyone logged in who has the link (and its password), not to one chosen user.
+
+How it works:
+
+- `ShareProps.AllowManage` (same JSON column, no migration); `CreateOrUpdateShare` drops it when uploads are off.
+- `share_navigator.go`: `manageAllowed()`; `Capabilities()` then adds `SoftDelete`, but never `DeleteFile` (permanent).
+- `manage.go`: owner checks relaxed in `SoftDelete` and in `MoveOrCopy`, where source and destination must be the same share.
+- Frontend: `canManageInShare()` in `src/util/permission.ts`, part of patch 0001.
 
 ### Storage paths that follow the owner's folders
 
@@ -85,7 +106,7 @@ End-to-end tests of a built image, on a throwaway instance with Redis that is re
 better/run-e2e.sh cloudreve-better:4.20.0 4.20.0
 ```
 
-They sign up an owner and a friend, then check uploads, folders, renaming, thumbnails and media info through a share, and everything that must stay forbidden (overwrite, delete, move, the shared folder itself, shares with uploads off, single-file shares, anonymous visitors). Never point `better/e2e.py` at a real instance.
+They sign up an owner and a friend, then check uploads, folders, renaming, moving, deleting (and the owner restoring), thumbnails and media info through a share, and everything that must stay forbidden (overwrite, permanent delete, leaving the share, the shared folder itself, shares with the options off, single-file shares, anonymous visitors). Never point `better/e2e.py` at a real instance.
 
 ## Updating by hand
 
@@ -95,7 +116,7 @@ When the workflow reports a failed merge or failed tests:
 git fetch --no-recurse-submodules upstream --tags
 git merge <new upstream tag>           # e.g. 4.21.0; fix conflicts if any
 git submodule update --init assets     # moves assets to the commit upstream pins
-git -C assets apply --check ../patches/frontend/*.patch   # must succeed
+git -C assets apply --check "$PWD"/patches/frontend/*.patch   # must succeed
 ```
 
 If the frontend patch no longer applies, apply it by hand in `assets/`, fix the conflicts, and regenerate it with `git -C assets diff > patches/frontend/<the patch>` (one patch applied at a time), then `git -C assets checkout .`.

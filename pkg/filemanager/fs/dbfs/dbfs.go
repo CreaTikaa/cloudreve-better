@@ -798,6 +798,13 @@ func (f *DBFS) shareUploadAllowed(navigator Navigator) bool {
 	return ok && sn.uploadAllowed()
 }
 
+// shareManageAllowed reports whether navigator is a share that lets the current user
+// move items inside it and delete them to the owner's trash, even though they don't own them.
+func (f *DBFS) shareManageAllowed(navigator Navigator) bool {
+	sn, ok := navigator.(*shareNavigator)
+	return ok && sn.manageAllowed()
+}
+
 func (f *DBFS) navigatorId(path *fs.URI) string {
 	uidHashed := hashid.EncodeUserID(f.hasher, f.user.ID)
 	switch path.FileSystem() {
