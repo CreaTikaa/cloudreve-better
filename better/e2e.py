@@ -22,7 +22,7 @@ from html import unescape
 
 # Navigator capability bits (pkg/filemanager/fs/dbfs/navigator.go)
 CAP_CREATE, CAP_RENAME, CAP_UPLOAD, CAP_DOWNLOAD, CAP_LIST = 0, 1, 6, 7, 9
-CAP_DELETE, CAP_SOFT_DELETE, CAP_SHARE = 14, 16, 18
+CAP_METADATA, CAP_DELETE, CAP_SOFT_DELETE, CAP_SHARE = 8, 14, 16, 18
 
 parser = argparse.ArgumentParser()
 parser.add_argument("base")
@@ -329,6 +329,80 @@ check("a restored file no longer says who deleted it", not [k for k in f.get("me
 r = req("PATCH", "/file/metadata", {"uris": [f"{OM}/by-friend.txt"],
                                     "patches": [{"key": "sys:deleted_by", "value": me[friend]}]}, owner)
 check("nobody can write who deleted a file", r["code"] != 0, r)
+
+# ---------------------------------------------------------------- chosen users, tags
+third = login(f"third{run}@example.com")
+third_id = req("GET", "/user/me", token=third)["data"]["id"]
+for p in ["Chosen", "Tagged"]:
+    req("POST", "/file/create", {"uri": f"{MY}/{p}", "type": "folder"}, owner)
+OC, OT = f"{MY}/Chosen", f"{MY}/Tagged"
+for p in ["Chosen/a.txt", "Chosen/b.txt", "Tagged/a.txt", "Tagged/b.txt"]:
+    upload(f"{MY}/{p}", owner, b"owner data", policy)
+every = dict(allow_upload=True, allow_manage=True, allow_tags=True)
+
+
+def tag(uris, token, *keys, value="#ff0000", **opts):
+    return req("PATCH", "/file/metadata", {"uris": uris, "patches": [dict(key=k, value=value, **opts) for k in keys]}, token)
+
+
+def tags(uri, token):
+    return sorted(k[4:] for k in (file_info(uri, token).get("metadata") or {}) if k.startswith("tag:"))
+
+
+xid, X = share(OC, owner, limit_users=True, allowed_users=[me[friend]], **every)
+mine = {s["id"]: s for s in req("GET", "/share?page_size=50", token=owner)["data"]["shares"]}
+check("owner sees the chosen users", mine[xid].get("limit_users") is True and mine[xid].get("allowed_users") == [me[friend]], mine[xid])
+seen = req("GET", f"/share/info/{xid}", token=friend)["data"]
+check("visitors don't see the list", "allowed_users" not in seen and "limit_users" not in seen, seen)
+check("chosen friend may do everything", {CAP_UPLOAD, CAP_SOFT_DELETE, CAP_METADATA} <= caps(ls(X, friend))
+      and upload(f"{X}/f.txt", friend, policy=spol) == 0 and tag([f"{X}/f.txt"], friend, "tag:ok")["code"] == 0
+      and move([f"{X}/f.txt"], X, friend) is not None and delete([f"{X}/f.txt"], friend)["code"] == 0)
+
+
+def only_reads(token, who):
+    listing = ls(X, token)
+    check(f"{who} can still look", listing["code"] == 0 and "a.txt" in names(X, token), listing.get("msg"))
+    check(f"{who} gets no other right", not caps(listing) & {CAP_CREATE, CAP_UPLOAD, CAP_RENAME, CAP_SOFT_DELETE, CAP_METADATA})
+    before = names(OC, owner)
+    codes = [upload(f"{X}/no.txt", token, policy=spol), rename(f"{X}/a.txt", "no.txt", token)["code"],
+             delete([f"{X}/a.txt"], token)["code"], tag([f"{X}/a.txt"], token, "tag:no")["code"],
+             req("POST", "/file/create", {"uri": f"{X}/no", "type": "folder"}, token)["code"]]
+    check(f"{who} can't upload, rename, delete, tag or add folders", 0 not in codes and names(OC, owner) == before
+          and tags(f"{OC}/a.txt", owner) == [], codes)
+
+
+only_reads(third, "a user who wasn't chosen")
+only_reads(None, "an anonymous visitor")
+req("POST", f"/share/{xid}", {"uri": OC, "limit_users": True, "allowed_users": [], **every}, owner)
+only_reads(friend, "with an empty list, a removed friend")
+r = req("PUT", "/share", {"uri": OC, "limit_users": True, "allowed_users": ["nope"], **every}, owner)
+check("an unknown user is refused", r["code"] != 0, r)
+req("POST", f"/share/{xid}", {"uri": OC, "allowed_users": [me[friend]], **every}, owner)
+check("limit off: everyone with an account again", upload(f"{X}/t.txt", third, policy=spol) == 0)
+
+tid, G = share(OT, owner, allow_tags=True)
+c = caps(ls(G, friend))
+check("tags-only share: tags, nothing else", CAP_METADATA in c and not c & {CAP_CREATE, CAP_UPLOAD, CAP_RENAME, CAP_SOFT_DELETE}
+      and upload(f"{G}/no.txt", friend, policy=spol) != 0 and rename(f"{G}/a.txt", "no.txt", friend)["code"] != 0, sorted(c))
+r = tag([f"{G}/a.txt", f"{G}/b.txt"], friend, "tag:Ace", "tag:Été 1v4")
+check("friend tags two files", r["code"] == 0 and tags(f"{OT}/a.txt", owner) == tags(f"{OT}/b.txt", owner) == ["Ace", "Été 1v4"], r)
+r = req("PATCH", "/file/metadata", {"uris": [f"{G}/a.txt"], "patches": [{"key": "tag:Ace", "remove": True}]}, friend)
+check("friend removes a tag", r["code"] == 0 and tags(f"{OT}/a.txt", owner) == ["Été 1v4"], r)
+before = file_info(f"{OT}/a.txt", owner).get("metadata")
+for key, value in [("customize:emoji", "😀"), ("customize:icon_color", "#ff0000"), ("thumb:disabled", ""), ("props:description", "x"),
+                   ("props:rating", "3"), ("sys:shared_redirect", S), ("sys:shared_owner", me[friend]), ("sys:deleted_by", me[friend]),
+                   ("sys:restore_uri", MY), ("dav:x", "x"), ("tag:", "#ff0000"), ("tag:" + "x" * 200, "")]:
+    r = [tag([f"{G}/a.txt"], friend, key, value=value)["code"], tag([f"{G}/a.txt"], friend, "tag:ok", key, value=value)["code"],
+         req("PATCH", "/file/metadata", {"uris": [f"{G}/a.txt"], "patches": [{"key": key, "remove": True}]}, friend)["code"]]
+    check(f"friend can't change {key[:20]}", 0 not in r and file_info(f"{OT}/a.txt", owner).get("metadata") == before, r)
+r = tag([G], friend, "tag:root")
+check("friend can't tag the shared folder itself", r["code"] != 0 and tags(OT, owner) == [], r)
+check("anonymous visitor can't tag", tag([f"{G}/a.txt"], None, "tag:x")["code"] != 0)
+check("friend can't tag outside the share", tag([f"{G}/../Private/p.txt"], friend, "tag:x")["code"] != 0
+      and tags(f"{MY}/Private/p.txt", owner) == [])
+check("no tags without the option", tag([f"{S}/b.txt"], friend, "tag:x")["code"] != 0 and tag([f"{M}/dup.txt"], friend, "tag:x")["code"] != 0)
+f1id, F1 = share(f"{MY}/solo.txt", owner, allow_tags=True)
+check("no tags on a single-file share", tag([f"{F1}/solo.txt"], friend, "tag:x")["code"] != 0)
 
 # ---------------------------------------------------------------- storage path variables
 # The owner is the instance's first user, hence its admin. better/run-e2e.sh checks

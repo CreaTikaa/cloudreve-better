@@ -343,6 +343,11 @@ type Share struct {
 	AllowUpload bool `json:"allow_upload,omitempty"`
 	// Whether they may also move and delete what's inside
 	AllowManage bool `json:"allow_manage,omitempty"`
+	// Whether they may add and remove tags
+	AllowTags bool `json:"allow_tags,omitempty"`
+	// Whether only AllowedUsers may do so, instead of every logged-in visitor
+	LimitUsers   bool     `json:"limit_users,omitempty"`
+	AllowedUsers []string `json:"allowed_users,omitempty"`
 
 	// Only viewable if explicitly unlocked by owner
 	SourceUri string `json:"source_uri,omitempty"`
@@ -386,6 +391,11 @@ func BuildShare(ctx context.Context, s *ent.Share, base *url.URL, hasher hashid.
 			res.Note = s.Props.Note
 			res.AllowUpload = s.Props.AllowUpload
 			res.AllowManage = s.Props.AllowManage
+			res.AllowTags = s.Props.AllowTags
+			res.LimitUsers = s.Props.LimitUsers
+			res.AllowedUsers = lo.Map(s.Props.AllowedUsers, func(id int, _ int) string {
+				return hashid.EncodeUserID(hasher, id)
+			})
 		}
 	}
 

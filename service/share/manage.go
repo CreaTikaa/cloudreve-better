@@ -29,7 +29,11 @@ type (
 		ShowReadMe      bool   `json:"show_readme"`
 		AllowUpload     bool   `json:"allow_upload"`
 		AllowManage     bool   `json:"allow_manage"`
-		Note            string `json:"note" binding:"omitempty,max=100"`
+		AllowTags       bool   `json:"allow_tags"`
+		// Limits the options above to AllowedUsers (hash IDs)
+		LimitUsers   bool     `json:"limit_users"`
+		AllowedUsers []string `json:"allowed_users" binding:"omitempty,max=50"`
+		Note         string   `json:"note" binding:"omitempty,max=100"`
 	}
 	ShareCreateParamCtx struct{}
 
@@ -85,6 +89,15 @@ func (service *ShareCreateService) Upsert(c *gin.Context, existed int) (string, 
 		*expires = time.Now().Add(time.Duration(service.Expire) * time.Second)
 	}
 
+	allowedUsers := make([]int, 0, len(service.AllowedUsers))
+	for _, v := range service.AllowedUsers {
+		id, err := dep.HashIDEncoder().Decode(v, hashid.UserID)
+		if err != nil {
+			return "", serializer.NewError(serializer.CodeParamErr, "unknown allowed user", err)
+		}
+		allowedUsers = append(allowedUsers, id)
+	}
+
 	share, err := m.CreateOrUpdateShare(c, uri, &manager.CreateShareArgs{
 		IsPrivate:       service.IsPrivate,
 		Password:        service.Password,
@@ -95,6 +108,9 @@ func (service *ShareCreateService) Upsert(c *gin.Context, existed int) (string, 
 		ShowReadMe:      service.ShowReadMe,
 		AllowUpload:     service.AllowUpload,
 		AllowManage:     service.AllowManage,
+		AllowTags:       service.AllowTags,
+		LimitUsers:      service.LimitUsers,
+		AllowedUsers:    allowedUsers,
 		Note:            service.Note,
 	})
 	if err != nil {

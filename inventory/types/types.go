@@ -232,6 +232,13 @@ type (
 		// Whether those visitors may also move items inside this shared folder and delete them
 		// (to the owner's trash). Only effective together with AllowUpload.
 		AllowManage bool `json:"allow_manage,omitempty"`
+		// Whether logged-in visitors may add and remove tags on what's inside this shared folder
+		AllowTags bool `json:"allow_tags,omitempty"`
+		// Whether the three options above are limited to AllowedUsers. A separate field on
+		// purpose: with an empty list, nobody is allowed, never everybody.
+		LimitUsers bool `json:"limit_users,omitempty"`
+		// IDs of the users that may use the options above when LimitUsers is on
+		AllowedUsers []int `json:"allowed_users,omitempty"`
 	}
 
 	OAuthClientProps struct {

@@ -3,6 +3,7 @@ package dbfs
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/ent"
@@ -273,19 +274,25 @@ func (n *shareNavigator) latestSharedSingleFile(ctx context.Context) (*File, err
 	return nil, fs.ErrPathNotExist
 }
 
+// contributorAllowed reports whether the current user is someone the share's owner may let
+// change things: the share is a folder share, the user is logged in, isn't the owner (who uses
+// their own file system), and is on the list of allowed users if there is one.
+func (n *shareNavigator) contributorAllowed() bool {
+	if n.share == nil || n.singleFileShare || n.share.Props == nil {
+		return false
+	}
+
+	if n.user == nil || inventory.IsAnonymousUser(n.user) || n.owner == nil || n.user.ID == n.owner.ID {
+		return false
+	}
+
+	return !n.share.Props.LimitUsers || slices.Contains(n.share.Props.AllowedUsers, n.user.ID)
+}
+
 // uploadAllowed reports whether the current user may add new files and folders
-// to this share: the share is a folder share with uploads turned on, and the
-// user is logged in and is not its owner (the owner uses their own file system).
+// to this share, with uploads turned on.
 func (n *shareNavigator) uploadAllowed() bool {
-	if n.share == nil || n.singleFileShare || n.share.Props == nil || !n.share.Props.AllowUpload {
-		return false
-	}
-
-	if n.user == nil || inventory.IsAnonymousUser(n.user) {
-		return false
-	}
-
-	return n.owner != nil && n.user.ID != n.owner.ID
+	return n.contributorAllowed() && n.share.Props.AllowUpload
 }
 
 // manageAllowed reports whether the current user may also move items inside this share
@@ -294,12 +301,24 @@ func (n *shareNavigator) manageAllowed() bool {
 	return n.uploadAllowed() && n.share.Props.AllowManage
 }
 
+// tagAllowed reports whether the current user may add and remove tags on the items inside
+// this share. It doesn't depend on uploads.
+func (n *shareNavigator) tagAllowed() bool {
+	return n.contributorAllowed() && n.share.Props.AllowTags
+}
+
 func (n *shareNavigator) Capabilities(isSearching bool) *fs.NavigatorProps {
 	capability := shareNavigatorCapability
 	if n.manageAllowed() {
 		capability = shareManageNavigatorCapability
 	} else if n.uploadAllowed() {
 		capability = shareUploadNavigatorCapability
+	}
+	if n.tagAllowed() {
+		// Only tags: DBFS.PatchMetadata refuses any other metadata
+		withTags := slices.Clone(*capability)
+		boolset.Set(NavigatorCapabilityUpdateMetadata, true, &withTags)
+		capability = &withTags
 	}
 
 	res := &fs.NavigatorProps{

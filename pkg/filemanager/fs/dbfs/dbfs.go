@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -803,6 +804,22 @@ func (f *DBFS) shareUploadAllowed(navigator Navigator) bool {
 func (f *DBFS) shareManageAllowed(navigator Navigator) bool {
 	sn, ok := navigator.(*shareNavigator)
 	return ok && sn.manageAllowed()
+}
+
+// shareTagAllowed reports whether navigator is a share that lets the current user apply
+// metas to items they don't own: tags only, and no hidden ones.
+func (f *DBFS) shareTagAllowed(navigator Navigator, metas []fs.MetadataPatch) bool {
+	sn, ok := navigator.(*shareNavigator)
+	if !ok || !sn.tagAllowed() {
+		return false
+	}
+
+	for _, meta := range metas {
+		if !strings.HasPrefix(meta.Key, MetadataTagPrefix) || len(meta.Key) > shareTagMaxLength || meta.Private {
+			return false
+		}
+	}
+	return true
 }
 
 func (f *DBFS) navigatorId(path *fs.URI) string {

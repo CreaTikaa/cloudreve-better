@@ -68,6 +68,10 @@ const (
 	MetadataDeletedBy   = MetadataSysPrefix + "deleted_by"
 	MetadataSharedOwner = MetadataSysPrefix + "shared_owner"
 
+	MetadataTagPrefix = "tag:"
+	// Longest tag, prefix included, a visitor may add through a share
+	shareTagMaxLength = 128
+
 	ThumbMetadataPrefix = "thumb:"
 	ThumbDisabledKey    = ThumbMetadataPrefix + "disabled"
 

@@ -125,6 +125,9 @@ type (
 		ShowReadMe      bool
 		AllowUpload     bool
 		AllowManage     bool
+		AllowTags       bool
+		LimitUsers      bool
+		AllowedUsers    []int
 		Note            string
 	}
 

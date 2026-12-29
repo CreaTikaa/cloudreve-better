@@ -360,6 +360,15 @@ func (l *manager) CreateOrUpdateShare(ctx context.Context, path *fs.URI, args *C
 		AllowUpload: args.AllowUpload && file.Type() == types.FileTypeFolder,
 		// Moving and deleting extend uploads, they are never granted alone
 		AllowManage: args.AllowManage && args.AllowUpload && file.Type() == types.FileTypeFolder,
+		AllowTags:   args.AllowTags && file.Type() == types.FileTypeFolder,
+	}
+	if args.LimitUsers && (props.AllowUpload || props.AllowTags) {
+		allowed, err := l.shareAllowedUsers(ctx, args.AllowedUsers)
+		if err != nil {
+			return nil, err
+		}
+		props.LimitUsers = true
+		props.AllowedUsers = allowed
 	}
 
 	share, err := shareClient.Upsert(ctx, &inventory.CreateShareParams{
@@ -377,6 +386,31 @@ func (l *manager) CreateOrUpdateShare(ctx context.Context, path *fs.URI, args *C
 	}
 
 	return share, nil
+}
+
+// maxShareAllowedUsers is how many users a share's owner can choose
+const maxShareAllowedUsers = 50
+
+// shareAllowedUsers cleans the list of users chosen for a share: no duplicates, and no
+// account deleted since.
+func (l *manager) shareAllowedUsers(ctx context.Context, ids []int) ([]int, error) {
+	ids = lo.Uniq(ids)
+	if len(ids) > maxShareAllowedUsers {
+		return nil, serializer.NewError(serializer.CodeParamErr, "too many allowed users", nil)
+	}
+
+	userClient := l.dep.UserClient()
+	existing := make([]int, 0, len(ids))
+	for _, id := range ids {
+		if _, err := userClient.GetByID(ctx, id); err != nil {
+			if ent.IsNotFound(err) {
+				continue
+			}
+			return nil, serializer.NewError(serializer.CodeDBError, "failed to get allowed user", err)
+		}
+		existing = append(existing, id)
+	}
+	return existing, nil
 }
 
 var shareNoteReplacer = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")

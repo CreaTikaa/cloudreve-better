@@ -1,0 +1,409 @@
+diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
+index 8f46fbb..7ef3385 100644
+--- a/public/locales/en-US/application.json
++++ b/public/locales/en-US/application.json
+@@ -631,6 +631,15 @@
+     "shareAllowUploadDes": "If selected, logged-in users who open this link can upload files and folders and create folders here. They can also rename files and folders inside it, but cannot overwrite, move or delete anything. Uploaded files belong to you and count against your storage.",
+     "shareAllowManage": "Allow Manage",
+     "shareAllowManageDes": "If selected, the same users can also move files and folders within this shared folder and delete them, including yours. Deleted items go to your trash bin, where only you can restore them. Turns on \"Allow uploads\" too.",
++    "shareAllowTags": "Allow tags",
++    "shareAllowTagsDes": "If selected, logged-in users who open this link can add tags to the files and folders inside it, and remove them, including yours. Works without \"Allow uploads\".",
++    "shareLimitUsers": "Only chosen people",
++    "shareLimitUsersDes": "Only the people you choose can use the options above (uploads, manage, tags). Everyone else with the link can still view and download.",
++    "shareSearchUsers": "Add someone by name or email",
++    "shareSearchUsersHint": "Type at least 2 characters",
++    "shareSearchingUsers": "Searching…",
++    "shareNoAllowedUsers": "Choose at least one person.",
++    "shareRemoveUser": "Remove",
+     "showReadme": "Show README file",
+     "showReadmeDes": "If selected, the <0>README.md</0> file (case-sensitive) in the directory will be automatically displayed for visitors.",
+     "viewSetting": "View setting",
+diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
+index 3d51f5b..c015a98 100644
+--- a/public/locales/fr-FR/application.json
++++ b/public/locales/fr-FR/application.json
+@@ -684,6 +684,15 @@
+     "shareAllowUploadDes": "Si sélectionné, les utilisateurs connectés qui ouvrent ce lien peuvent y envoyer des fichiers et des dossiers, et y créer des dossiers. Ils peuvent aussi renommer les fichiers et dossiers qu'il contient, mais ne peuvent rien écraser, déplacer ni supprimer. Les fichiers envoyés vous appartiennent et sont décomptés de votre espace de stockage.",
+     "shareAllowManage": "Autoriser la gestion",
+     "shareAllowManageDes": "Si sélectionné, ces mêmes utilisateurs peuvent aussi déplacer les fichiers et dossiers à l'intérieur de ce dossier partagé et les supprimer, y compris les vôtres. Les éléments supprimés vont dans votre corbeille, d'où vous seul pouvez les restaurer. Active aussi « Autoriser l'envoi de fichiers ».",
++    "shareAllowTags": "Autoriser les tags",
++    "shareAllowTagsDes": "Si sélectionné, les utilisateurs connectés qui ouvrent ce lien peuvent ajouter des tags aux fichiers et dossiers qu'il contient, et en retirer, y compris les vôtres. Fonctionne sans « Autoriser l'envoi de fichiers ».",
++    "shareLimitUsers": "Seulement certaines personnes",
++    "shareLimitUsersDes": "Seules les personnes choisies peuvent utiliser les options ci-dessus (envoi, gestion, tags). Les autres personnes qui ont le lien peuvent toujours voir et télécharger.",
++    "shareSearchUsers": "Ajouter une personne par nom ou e-mail",
++    "shareSearchUsersHint": "Tapez au moins 2 caractères",
++    "shareSearchingUsers": "Recherche…",
++    "shareNoAllowedUsers": "Choisissez au moins une personne.",
++    "shareRemoveUser": "Retirer",
+     "showReadme": "Afficher le fichier README",
+     "showReadmeDes": "Si sélectionné, le fichier <0>README.md</0> (sensible à la casse) dans le répertoire sera automatiquement affiché pour les visiteurs.",
+     "viewSetting": "Paramètre de vue",
+diff --git a/src/api/explorer.ts b/src/api/explorer.ts
+index b3940c9..b9b3b22 100644
+--- a/src/api/explorer.ts
++++ b/src/api/explorer.ts
+@@ -79,6 +79,9 @@ export interface Share {
+   share_view?: boolean;
+   allow_upload?: boolean;
+   allow_manage?: boolean;
++  allow_tags?: boolean;
++  limit_users?: boolean;
++  allowed_users?: string[];
+   remain_downloads?: number;
+   created_at?: string;
+   url: string;
+@@ -314,6 +317,9 @@ export interface ShareCreateService {
+   show_readme?: boolean;
+   allow_upload?: boolean;
+   allow_manage?: boolean;
++  allow_tags?: boolean;
++  limit_users?: boolean;
++  allowed_users?: string[];
+   note?: string;
+ }
+ 
+diff --git a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
+index 412333b..56379d1 100644
+--- a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
++++ b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
+@@ -8,7 +8,7 @@ import { ExpandedViewerSetting } from "../../../redux/thunks/viewer.ts";
+ import SessionManager from "../../../session";
+ import { fileExtension } from "../../../util";
+ import Boolset from "../../../util/boolset.ts";
+-import { canManageInShare } from "../../../util/permission.ts";
++import { canManageInShare, canTagInShare } from "../../../util/permission.ts";
+ import CrUri, { Filesystem } from "../../../util/uri.ts";
+ import { FileManagerIndex } from "../FileManager.tsx";
+ 
+@@ -232,7 +232,10 @@ export const getActionOpt = (
+       (!targets[0].metadata[Metadata.share_redirect] && !targets[0].metadata[Metadata.restore_uri]));
+   display.showMove = (display.hasUpdatable || manageInShare) && !!display.orCapability;
+   display.showTags =
+-    display.hasUpdatable && display.orCapability && display.orCapability.enabled(NavigatorCapability.update_metadata);
++    (display.hasUpdatable &&
++      display.orCapability &&
++      display.orCapability.enabled(NavigatorCapability.update_metadata)) ||
++    (targets.length > 0 && targets.every(canTagInShare));
+   display.showChangeFolderColor =
+     display.hasUpdatable &&
+     !display.hasFile &&
+diff --git a/src/component/FileManager/Dialogs/Share/AllowedUsers.tsx b/src/component/FileManager/Dialogs/Share/AllowedUsers.tsx
+new file mode 100644
+index 0000000..57bf765
+--- /dev/null
++++ b/src/component/FileManager/Dialogs/Share/AllowedUsers.tsx
+@@ -0,0 +1,127 @@
++import { Box, debounce, IconButton, Typography } from "@mui/material";
++import { useEffect, useMemo, useState } from "react";
++import { useTranslation } from "react-i18next";
++import { getSearchUser } from "../../../../api/api.ts";
++import { User } from "../../../../api/user.ts";
++import { useAppDispatch } from "../../../../redux/hooks.ts";
++import SessionManager from "../../../../session";
++import { DenseAutocomplete, DenseFilledTextField, NoWrapBox } from "../../../Common/StyledComponents.tsx";
++import UserAvatar from "../../../Common/User/UserAvatar.tsx";
++import UserBadge from "../../../Common/User/UserBadge.tsx";
++import Dismiss from "../../../Icons/Dismiss.tsx";
++
++export interface AllowedUsersProps {
++  value: string[];
++  onChange: (value: string[]) => void;
++}
++
++const minKeywordLength = 2;
++const maxUsers = 50;
++
++// Picks the users who may change things in a share, by name or email.
++const AllowedUsers = ({ value, onChange }: AllowedUsersProps) => {
++  const { t } = useTranslation();
++  const dispatch = useAppDispatch();
++  const [input, setInput] = useState("");
++  const [options, setOptions] = useState<User[]>([]);
++  const [loading, setLoading] = useState(false);
++
++  const search = useMemo(
++    () =>
++      debounce((keyword: string, callback: (users: User[]) => void) => {
++        dispatch(getSearchUser(keyword))
++          .then((users) => callback(users ?? []))
++          .catch(() => callback([]));
++      }, 400),
++    [dispatch],
++  );
++
++  useEffect(() => {
++    let active = true;
++    setOptions([]);
++    const keyword = input.trim();
++    setLoading(keyword.length >= minKeywordLength);
++    if (keyword.length >= minKeywordLength) {
++      search(keyword, (users) => {
++        if (active) {
++          setOptions(users);
++          setLoading(false);
++        }
++      });
++    }
++    return () => {
++      active = false;
++    };
++  }, [input, search]);
++
++  const ownId = SessionManager.currentLoginOrNull()?.user.id;
++  const selectable = options.filter((u) => u.id != ownId && !value.includes(u.id));
++
++  return (
++    <Box sx={{ mt: 2 }}>
++      <DenseAutocomplete
++        value={null}
++        inputValue={input}
++        options={selectable}
++        loading={loading}
++        disabled={value.length >= maxUsers}
++        // The server already searched, also in emails that aren't sent back
++        filterOptions={(o) => o}
++        getOptionLabel={(option) => (option as User).nickname ?? ""}
++        isOptionEqualToValue={(a, b) => (a as User).id == (b as User).id}
++        loadingText={t("application:modals.shareSearchingUsers")}
++        noOptionsText={t(
++          input.trim().length >= minKeywordLength
++            ? "application:modals.noResults"
++            : "application:modals.shareSearchUsersHint",
++        )}
++        onInputChange={(_event, newInput, reason) => {
++          // Not on "reset", sent when an option is picked: cleared below
++          if (reason != "reset") {
++            setInput(newInput);
++          }
++        }}
++        onChange={(_event, user) => {
++          if (user) {
++            onChange([...value, (user as User).id]);
++            setInput("");
++          }
++        }}
++        renderOption={(props, option) => (
++          <li {...props} key={(option as User).id}>
++            <UserAvatar user={option as User} sx={{ width: 24, height: 24 }} overwriteTextSize />
++            <NoWrapBox sx={{ ml: 1.5 }}>{(option as User).nickname}</NoWrapBox>
++          </li>
++        )}
++        renderInput={(params) => (
++          <DenseFilledTextField
++            {...params}
++            variant="outlined"
++            margin="dense"
++            fullWidth
++            placeholder={t("application:modals.shareSearchUsers")}
++          />
++        )}
++      />
++      {value.length == 0 && (
++        <Typography variant="caption" color="warning.main">
++          {t("application:modals.shareNoAllowedUsers")}
++        </Typography>
++      )}
++      {value.map((uid) => (
++        <Box key={uid} sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mt: 0.5 }}>
++          <UserBadge uid={uid} sx={{ width: 24, height: 24 }} />
++          <IconButton
++            size="small"
++            aria-label={t("application:modals.shareRemoveUser")}
++            onClick={() => onChange(value.filter((id) => id != uid))}
++          >
++            <Dismiss fontSize="inherit" />
++          </IconButton>
++        </Box>
++      ))}
++    </Box>
++  );
++};
++
++export default AllowedUsers;
+diff --git a/src/component/FileManager/Dialogs/Share/ShareDialog.tsx b/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
+index 4c8e45b..8e03bf8 100644
+--- a/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
++++ b/src/component/FileManager/Dialogs/Share/ShareDialog.tsx
+@@ -26,7 +26,12 @@ import CopyOutlined from "../../../Icons/CopyOutlined.tsx";
+ import Share from "../../../Icons/Share.tsx";
+ import Tag from "../../../Icons/Tag.tsx";
+ import { FileManagerIndex } from "../../FileManager.tsx";
+-import ShareSettingContent, { downloadOptions, expireOptions, ShareSetting } from "./ShareSetting.tsx";
++import ShareSettingContent, {
++  downloadOptions,
++  expireOptions,
++  missingAllowedUsers,
++  ShareSetting,
++} from "./ShareSetting.tsx";
+ 
+ const initialSetting: ShareSetting = {
+   expires_val: expireOptions[2],
+@@ -49,6 +54,9 @@ const shareToSetting = (share: ShareModel, t: TFunction): ShareSetting => {
+     show_readme: share.show_readme,
+     allow_upload: share.allow_upload,
+     allow_manage: share.allow_manage,
++    allow_tags: share.allow_tags,
++    limit_users: share.limit_users,
++    allowed_users: share.allowed_users ?? [],
+     downloads: share.remain_downloads != undefined && share.remain_downloads > 0,
+     note_enabled: !!share.note,
+     note: share.note ?? "",
+@@ -172,6 +180,7 @@ const ShareDialog = () => {
+         loading={loading}
+         showCancel
+         hideOk={!!shareLink}
++        disabled={!shareLink && missingAllowedUsers(setting)}
+         onAccept={onAccept}
+         dialogProps={{
+           open: open ?? false,
+diff --git a/src/component/FileManager/Dialogs/Share/ShareSetting.tsx b/src/component/FileManager/Dialogs/Share/ShareSetting.tsx
+index 84c9d19..346b50e 100644
+--- a/src/component/FileManager/Dialogs/Share/ShareSetting.tsx
++++ b/src/component/FileManager/Dialogs/Share/ShareSetting.tsx
+@@ -27,10 +27,12 @@ import BookInformation from "../../../Icons/BookInformation.tsx";
+ import ClockArrowDownload from "../../../Icons/ClockArrowDownload.tsx";
+ import Eye from "../../../Icons/Eye.tsx";
+ import FolderArrowRightOutlined from "../../../Icons/FolderArrowRightOutlined.tsx";
++import PeopleTeamOutlined from "../../../Icons/PeopleTeamOutlined.tsx";
+ import TableSettingsOutlined from "../../../Icons/TableSettings.tsx";
+ import Tag from "../../../Icons/Tag.tsx";
+ import Timer from "../../../Icons/Timer.tsx";
+ import Upload from "../../../Icons/Upload.tsx";
++import AllowedUsers from "./AllowedUsers.tsx";
+ 
+ const Accordion = styled(MuiAccordion)(() => ({
+   border: "0px solid rgba(0, 0, 0, .125)",
+@@ -85,6 +87,9 @@ export interface ShareSetting {
+   show_readme?: boolean;
+   allow_upload?: boolean;
+   allow_manage?: boolean;
++  allow_tags?: boolean;
++  limit_users?: boolean;
++  allowed_users?: string[];
+   downloads?: boolean;
+   expires?: boolean;
+   note_enabled?: boolean;
+@@ -131,6 +136,13 @@ const isNumeric = (num: any) =>
+ 
+ const filter = createFilterOptions<valueOption>();
+ 
++// Whether visitors may change something in the shared folder
++export const allowsChanges = (setting: ShareSetting) => !!(setting.allow_upload || setting.allow_tags);
++
++// Changes limited to chosen users, but nobody is chosen yet
++export const missingAllowedUsers = (setting: ShareSetting) =>
++  allowsChanges(setting) && !!setting.limit_users && !setting.allowed_users?.length;
++
+ const ShareSettingContent = ({ setting, file, editing, onSettingChange }: ShareSettingProps) => {
+   const { t } = useTranslation();
+ 
+@@ -148,6 +160,10 @@ const ShareSettingContent = ({ setting, file, editing, onSettingChange }: ShareS
+         | "show_readme"
+         | "allow_upload"
+         | "allow_manage"
++        | "allow_tags"
++        | "limit_users"
++      | "allow_tags"
++      | "limit_users"
+         | "expires"
+         | "downloads"
+         | "note_enabled",
+@@ -287,6 +303,44 @@ const ShareSettingContent = ({ setting, file, editing, onSettingChange }: ShareS
+             </AccordionSummary>
+             <AccordionDetails>{t("application:modals.shareAllowManageDes")}</AccordionDetails>
+           </Accordion>
++          <Accordion expanded={expanded === "allow_tags"} onChange={handleExpand("allow_tags")}>
++            <AccordionSummary aria-controls="panel1a-content" id="panel1a-header">
++              <StyledListItemButton>
++                <ListItemIcon>
++                  <Tag />
++                </ListItemIcon>
++                <ListItemText primary={t("application:modals.shareAllowTags")} />
++                <ListItemSecondaryAction>
++                  <Checkbox checked={!!setting.allow_tags} onChange={handleCheck("allow_tags")} />
++                </ListItemSecondaryAction>
++              </StyledListItemButton>
++            </AccordionSummary>
++            <AccordionDetails>{t("application:modals.shareAllowTagsDes")}</AccordionDetails>
++          </Accordion>
++          {allowsChanges(setting) && (
++            <Accordion expanded={expanded === "limit_users"} onChange={handleExpand("limit_users")}>
++              <AccordionSummary aria-controls="panel1a-content" id="panel1a-header">
++                <StyledListItemButton>
++                  <ListItemIcon>
++                    <PeopleTeamOutlined />
++                  </ListItemIcon>
++                  <ListItemText primary={t("application:modals.shareLimitUsers")} />
++                  <ListItemSecondaryAction>
++                    <Checkbox checked={!!setting.limit_users} onChange={handleCheck("limit_users")} />
++                  </ListItemSecondaryAction>
++                </StyledListItemButton>
++              </AccordionSummary>
++              <AccordionDetails>
++                {t("application:modals.shareLimitUsersDes")}
++                {setting.limit_users && (
++                  <AllowedUsers
++                    value={setting.allowed_users ?? []}
++                    onChange={(allowed_users) => onSettingChange({ ...setting, allowed_users })}
++                  />
++                )}
++              </AccordionDetails>
++            </Accordion>
++          )}
+         </>
+       )}
+       <Accordion expanded={expanded === "expires"} onChange={handleExpand("expires")}>
+diff --git a/src/redux/thunks/share.ts b/src/redux/thunks/share.ts
+index 528f4ec..499bb27 100644
+--- a/src/redux/thunks/share.ts
++++ b/src/redux/thunks/share.ts
+@@ -3,7 +3,7 @@ import { closeSnackbar, enqueueSnackbar, SnackbarKey } from "notistack";
+ import { getFileInfo, getFileList, getShareInfo, sendCreateShare, sendUpdateShare } from "../../api/api.ts";
+ import { FileResponse, FileType, Share, ShareCreateService } from "../../api/explorer.ts";
+ import { DefaultCloseAction, OpenReadMeAction } from "../../component/Common/Snackbar/snackbar.tsx";
+-import { ShareSetting } from "../../component/FileManager/Dialogs/Share/ShareSetting.tsx";
++import { allowsChanges, ShareSetting } from "../../component/FileManager/Dialogs/Share/ShareSetting.tsx";
+ import { getPaginationState } from "../../component/FileManager/Pagination/PaginationFooter.tsx";
+ import CrUri from "../../util/uri.ts";
+ import { fileUpdated } from "../fileManagerSlice.ts";
+@@ -26,6 +26,7 @@ export function createOrUpdateShareLink(
+ ): AppThunk<Promise<string>> {
+   return async (dispatch, getState) => {
+     const trimmedNote = setting.note_enabled ? setting.note?.replace(/[\r\n]+/g, " ").trim() : undefined;
++    const limitUsers = file.type == FileType.folder && allowsChanges(setting) && !!setting.limit_users;
+     const req: ShareCreateService = {
+       uri: file.path,
+       is_private: setting.is_private,
+@@ -34,6 +35,9 @@ export function createOrUpdateShareLink(
+       show_readme: setting.show_readme,
+       allow_upload: file.type == FileType.folder ? setting.allow_upload : undefined,
+       allow_manage: file.type == FileType.folder && setting.allow_upload ? setting.allow_manage : undefined,
++      allow_tags: file.type == FileType.folder ? setting.allow_tags : undefined,
++      limit_users: limitUsers || undefined,
++      allowed_users: limitUsers ? setting.allowed_users : undefined,
+       downloads: setting.downloads && setting.downloads_val.value > 0 ? setting.downloads_val.value : undefined,
+       expire: setting.expires && setting.expires_val.value > 0 ? setting.expires_val.value : undefined,
+       note: trimmedNote || undefined,
+diff --git a/src/util/permission.ts b/src/util/permission.ts
+index 2b6e5b3..cefbbd3 100644
+--- a/src/util/permission.ts
++++ b/src/util/permission.ts
+@@ -14,6 +14,18 @@ export function canManageInShare(file: FileResponse): boolean {
+   );
+ }
+ 
++// canTagInShare checks if the file sits inside someone's share that lets the current user tag
++// what's in it. The server then grants update_metadata, but accepts nothing else than tags.
++export function canTagInShare(file: FileResponse): boolean {
++  const uri = new CrUri(file.path);
++  return (
++    uri.fs() == Filesystem.share &&
++    !uri.is_root() &&
++    !!file.capability &&
++    new Boolset(file.capability).enabled(NavigatorCapability.update_metadata)
++  );
++}
++
+ // canCopyMoveTo checks if the files can be copied or moved to the destination.
+ export function canCopyMoveTo(files: FileResponse[], dst: string, isCopy: boolean): boolean {
+   const dstUri = new CrUri(dst);
