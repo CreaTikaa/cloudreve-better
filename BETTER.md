@@ -85,6 +85,17 @@ A star on your own files and folders (right click → **Add to favorites**), a *
 - Stored as the metadata `customize:starred`, without changing the modified date. Copies aren't favorites. See `inventory/starred.go` and `checkStarred()` in `pkg/filemanager/fs/dbfs/manage.go`. Frontend: patch 0009.
 - Older versions and the official image keep the stars but don't protect them, and send them to visitors' browsers.
 
+### Trim a video
+
+**Trim** in a video's right-click menu, or the scissors in the player: pick a start and an end, and a copy with just that part is saved in the same folder. Available on your own videos, and in shares with "Allow uploads" (following "Only chosen people").
+
+- `POST /api/v4/workflow/trim` starts a `trim_video` task (`service/explorer/trim.go`, `pkg/filemanager/workflows/trim.go`). It shows in Background Tasks and starts again after a restart.
+- The copy is always encoded again (H.264 and AAC in MP4, every audio track kept), because a cut without encoding can only start on a keyframe. Its bit rate is capped near the original's.
+- The original is only read. If the name is taken, the copy gets a number. Rights are checked when asked and again when saving, and the copy counts as an upload by the person who made it.
+- Limits: 10 minutes per copy, 3 waiting per person, one encoded at a time with 4 threads and low priority.
+- ffmpeg only accepts real video containers (`-format_whitelist`), so that an uploaded playlist renamed to `.mp4` can't make it read other files.
+- The queue of long tasks looks for work every 2 seconds instead of 10. Frontend: patch 0010.
+
 ### Fix: files missing in folders loaded page by page
 
 When a page ended exactly on the last subfolder, upstream's next page skipped the first files of the folder (`inventory/file_utils.go`).
@@ -160,7 +171,7 @@ Go tests (from the repo root; the server embeds the frontend, so an empty placeh
 ```sh
 [ -f application/statics/assets.zip ] || : > application/statics/assets.zip
 docker run --rm -e GOFLAGS=-buildvcs=false -v "$PWD":/src -w /src golang:1.26 \
-  go test ./inventory/... ./middleware/... ./pkg/filemanager/eventhub/... ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/... ./service/share/...
+  go test ./inventory/... ./middleware/... ./pkg/filemanager/eventhub/... ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/... ./pkg/filemanager/workflows/... ./service/share/...
 ```
 
 End-to-end tests of a built image, on a throwaway instance with Redis that is removed afterwards (needs Docker, curl and Python 3):
@@ -169,7 +180,7 @@ End-to-end tests of a built image, on a throwaway instance with Redis that is re
 better/run-e2e.sh cloudreve-better:4.20.0 4.20.0
 ```
 
-They sign up an owner, a friend and a third user, then check uploads, folders, renaming, moving, deleting (and the owner restoring), thumbnails and media info through a share, chosen users, tags, link previews, live refresh, undo, favorites, and everything that must stay forbidden (overwrite, permanent delete, leaving the share, the shared folder itself, shares with the options off, single-file shares, anonymous visitors). Never point `better/e2e.py` at a real instance.
+They sign up an owner, a friend and a third user, then check uploads, folders, renaming, moving, deleting (and the owner restoring), thumbnails and media info through a share, chosen users, tags, link previews, live refresh, undo, favorites, trimming, and everything that must stay forbidden (overwrite, permanent delete, leaving the share, the shared folder itself, shares with the options off, single-file shares, anonymous visitors). Never point `better/e2e.py` at a real instance.
 
 ## Updating by hand
 

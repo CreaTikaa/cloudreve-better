@@ -722,5 +722,111 @@ check("unstarred, it can be deleted without asking", star(f"{V}/3.txt", owner, F
 delete([f"{V}/A"], owner, confirm_starred=True)
 check("emptying the trash works with favourites in it", req("DELETE", "/file/trash", token=owner)["code"] == 0 and trash(owner) == {})
 
+# ---------------------------------------------------------------- trim a video
+def trim(uri, start, end, token, name=""):
+    return req("POST", "/workflow/trim", {"uri": uri, "start": start, "end": end, "name": name}, token)
+
+
+def task(tid, token, seconds=60):
+    """The task once it's over."""
+    limit = time.time() + seconds
+    while time.time() < limit:
+        tasks = req("GET", "/workflow?page_size=100&category=general", token=token)["data"]["tasks"]
+        t = next((t for t in tasks if t["id"] == tid), None)
+        if t and t["status"] in ("completed", "error", "canceled"):
+            return t
+        time.sleep(0.3)
+    return t
+
+
+def content(uri, token):
+    url = req("POST", "/file/url", {"uris": [uri], "download": True}, token)["data"]["urls"][0]["url"]
+    u = urllib.parse.urlparse(url)
+    return fetch(u.path + "?" + u.query)[2]
+
+
+def mp4(data):
+    """Duration in seconds and kinds of tracks of an MP4 file."""
+    def boxes(lo, hi):
+        while lo + 8 <= hi:
+            size, kind = int.from_bytes(data[lo:lo + 4], "big"), data[lo + 4:lo + 8]
+            head = 8
+            if size == 1:
+                size, head = int.from_bytes(data[lo + 8:lo + 16], "big"), 16
+            yield kind, lo + head, lo + size
+            lo += max(size, 8)
+    length, kinds = 0, []
+    for kind, lo, hi in boxes(0, len(data)):
+        if kind != b"moov":
+            continue
+        for kind, lo2, hi2 in boxes(lo, hi):
+            if kind == b"mvhd":
+                off = lo2 + (20 if data[lo2] == 1 else 12)
+                wide = 8 if data[lo2] == 1 else 4
+                length = int.from_bytes(data[off + 4:off + 4 + wide], "big") / int.from_bytes(data[off:off + 4], "big")
+            if kind == b"trak":
+                for k, lo3, hi3 in boxes(lo2, hi2):
+                    if k == b"mdia":
+                        kinds += [data[a + 8:a + 12].decode() for k4, a, _ in boxes(lo3, hi3) if k4 == b"hdlr"]
+    return length, sorted(kinds)
+
+
+if args.media:
+    media = {n: open(os.path.join(args.media, n), "rb").read() for n in ("multi.mp4", "odd.webm")}
+    C = f"{MY}/Trim"
+    for p in ["Trim", "Trim/Sub"]:
+        req("POST", "/file/create", {"uri": f"{MY}/{p}", "type": "folder"}, owner)
+    upload(f"{C}/multi.mp4", owner, media["multi.mp4"], policy)
+    upload(f"{C}/odd.webm", owner, media["odd.webm"], policy)
+    upload(f"{C}/notes.txt", owner, b"x", policy)
+    upload(f"{C}/broken.mp4", owner, b"not a video" * 50, policy)
+    upload(f"{C}/list.mp4", owner, b"ffconcat version 1.0\nfile /etc/passwd\n", policy)
+    upload(f"{C}/list.ts", owner, b"#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\nfile:///etc/passwd\n#EXT-X-ENDLIST\n", policy)
+    before = file_info(f"{C}/multi.mp4", owner)
+
+    r = trim(f"{C}/multi.mp4", 1.35, 3.9, owner)
+    done = task(r["data"]["id"], owner) if r["code"] == 0 else r
+    check("a part of a video is saved next to it", done.get("status") == "completed" and "multi (trim).mp4" in names(C, owner), done)
+    check("the task names both files", done["summary"]["props"]["src"].endswith("/multi.mp4") and done["summary"]["props"]["dst"].endswith("trim).mp4"), done)
+    length, kinds = mp4(content(f"{C}/multi (trim).mp4", owner))
+    check("cut exactly where asked, with every audio track", abs(length - 2.55) < 0.1 and kinds == ["soun"] * 3 + ["vide"], (length, kinds))
+    after = file_info(f"{C}/multi.mp4", owner)
+    check("the original is unchanged", content(f"{C}/multi.mp4", owner) == media["multi.mp4"]
+          and after["updated_at"] == before["updated_at"] and after["primary_entity"] == before["primary_entity"])
+    r = [trim(f"{C}/multi.mp4", 0, 1, owner, "best"), trim(f"{C}/multi.mp4", 5, 99, owner, "best.mp4"), trim(f"{C}/odd.webm", 0.5, 2, owner)]
+    full = trim(f"{C}/multi.mp4", 0, 1, owner)
+    states = [task(t["data"]["id"], owner)["status"] for t in r]
+    check("three at a time per person", full["code"] == 49004, full)
+    check("a taken name gets a number, nothing is replaced", states == ["completed"] * 3 and {"best.mp4", "best (2).mp4"} <= set(names(C, owner)), (states, names(C, owner)))
+    lengths = sorted(round(mp4(content(f"{C}/{n}", owner))[0], 1) for n in ("best.mp4", "best (2).mp4"))
+    check("an end after the video's own stops there", lengths == [1.0, 1.0], lengths)
+    odd = mp4(content(f"{C}/odd (trim).mp4", owner))
+    check("other formats, odd sizes and silent videos work", abs(odd[0] - 1.5) < 0.11 and odd[1] == ["vide"], odd)
+    bad = [trim(f"{C}/multi.mp4", a, b, owner)["code"] for a, b in ((3, 2), (2, 2), (-1, 2), (0, 601), (0, 0))]
+    check("wrong times are refused", 0 not in bad, bad)
+    bad = [trim(f"{C}/{n}", 0, 1, owner, x)["code"] for n, x in (("notes.txt", ""), ("Sub", ""), ("missing.mp4", ""), ("multi.mp4", "a/b"), ("multi.mp4", "x" * 254))]
+    check("wrong files and names are refused", 0 not in bad, bad)
+    r = [task(trim(f"{C}/{n}", a, b, owner)["data"]["id"], owner) for n, a, b in (("multi.mp4", 50, 51), ("broken.mp4", 0, 1), ("list.mp4", 0, 1))]
+    r.append(task(trim(f"{C}/list.ts", 0, 1, owner)["data"]["id"], owner))
+    check("what isn't a video fails without a file", [t["status"] for t in r] == ["error"] * 4
+          and not {"broken (trim).mp4", "list (trim).mp4"} & set(names(C, owner)), [t.get("error") for t in r])
+    check("errors don't tell where files are stored", "/cloudreve" not in json.dumps(r) and "passwd" not in json.dumps(r), [t.get("error") for t in r])
+
+    ro, RO = share(C, owner)
+    check("no trimming in a share without uploads", trim(f"{RO}/multi.mp4", 0, 1, friend)["code"] != 0)
+    up, UP = share(C, owner, allow_upload=True)
+    check("nor for a visitor who isn't logged in", trim(f"{UP}/multi.mp4", 0, 1, None)["code"] == 401)
+    r = trim(f"{UP}/multi.mp4", 1, 2, friend, "from a friend")
+    done = task(r["data"]["id"], friend) if r["code"] == 0 else r
+    f = file_info(f"{C}/from a friend.mp4", owner) if "from a friend.mp4" in names(C, owner) else {}
+    who = [e.get("created_by", {}).get("id") for e in f.get("extended_info", {}).get("entities", []) if e["id"] == f["primary_entity"]]
+    check("a friend who may upload can trim, and is shown as the one who did", done.get("status") == "completed" and who == [me[friend]], (done, who))
+    check("the owner doesn't see a friend's task", r["data"]["id"] not in json.dumps(req("GET", "/workflow?page_size=100&category=general", token=owner)))
+    lim, LIM = share(C, owner, allow_upload=True, limit_users=True, allowed_users=[])
+    check("not if they aren't one of the chosen people", trim(f"{LIM}/multi.mp4", 0, 1, friend)["code"] != 0)
+    one, ONE = share(f"{C}/multi.mp4", owner)
+    check("nor from a share of the video alone", trim(ONE, 0, 1, friend)["code"] != 0 and trim(f"{ONE}/multi.mp4", 0, 1, friend)["code"] != 0)
+    check("nor from somebody else's own files", trim(C.replace("//my", f"//{me[owner]}@my") + "/multi.mp4", 0, 1, friend)["code"] != 0)
+
 print(f"{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

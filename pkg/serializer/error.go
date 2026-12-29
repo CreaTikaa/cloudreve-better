@@ -266,6 +266,8 @@ const (
 	CodeStarredProtected = 49002
 	// CodeUndoExpired nothing left to undo
 	CodeUndoExpired = 49003
+	// CodeTrimQueueFull this user already has enough videos waiting to be trimmed
+	CodeTrimQueueFull = 49004
 
 	// CodeDBError 数据库操作失败
 	CodeDBError = 50001

@@ -1,0 +1,1131 @@
+diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
+index 291ea9d..b7f28fc 100644
+--- a/public/locales/en-US/application.json
++++ b/public/locales/en-US/application.json
+@@ -341,6 +341,7 @@
+     "share": "Share",
+     "rename": "Rename",
+     "organize": "Organize",
++    "trimVideo": "Trim",
+     "favorite": "Favorite",
+     "addToFavorites": "Add to favorites",
+     "removeFromFavorites": "Remove from favorites",
+@@ -561,6 +562,26 @@
+     "deleteOneDescriptionHard": "Are you sure to permanently delete <0>{{name}}</0>?",
+     "trashOfShareOwner": "Deleted items go to the trash bin of the owner of this share. You can undo it right after; later, only the owner can restore them.",
+     "movedToTrash": "{{num}} item(s) moved to trash.",
++    "trimTitle": "Trim video",
++    "trimSave": "Save a copy",
++    "trimStart": "Start",
++    "trimEnd": "End",
++    "trimStartHere": "Start here",
++    "trimEndHere": "End here",
++    "trimPreview": "Preview selection",
++    "trimStop": "Stop",
++    "trimLength": "Length: {{length}}",
++    "trimName": "Name of the copy",
++    "trimNameDes": "Saved in the same folder as an MP4. The original is not changed.",
++    "trimCantPlay": "Your browser can't play this format. You can still type the times.",
++    "trimInvalidTime": "Write times like 1:02.5",
++    "trimEndBeforeStart": "The end must be after the start",
++    "trimTooLong": "At most {{num}} minutes",
++    "trimOutside": "The start is after the end of the video",
++    "trimWaiting": "Trim waiting to start…",
++    "trimming": "Trimming: {{percent}} %",
++    "trimReady": "“{{name}}” is ready.",
++    "trimFailed": "The video couldn't be trimmed.",
+     "deleteAnyway": "Delete anyway",
+     "deleteFavorite": "“{{name}}” is one of your favorites. Delete it anyway?",
+     "deleteFolderWithFavorites": "“{{name}}” contains {{num}} of your favorites: {{names}}. Delete it anyway?",
+@@ -1026,6 +1047,9 @@
+     "desktopAppDescription": "Connect and manage your cloud files like a local disk, with two-way sync, offline access, and more.",
+     "relocateFileTo": "Relocate storage policy to {{policy}} for <0></0>{{more}}",
+     "extractFileTo": "Extract <0></0>{{more}} to <1></1>",
++    "trimVideo": "Trim video",
++    "trimVideoDes": "Making the new video",
++    "trimVideoTo": "Trim <0></0> to <1></1>",
+     "createArchiveTo": "Create archive file to <1></1> for <0></0>{{more}}",
+     "importFileTo": "Import files from {{policy}} to <0></0>"
+   },
+diff --git a/public/locales/en-US/common.json b/public/locales/en-US/common.json
+index 8895381..7cde43f 100644
+--- a/public/locales/en-US/common.json
++++ b/public/locales/en-US/common.json
+@@ -96,6 +96,7 @@
+     "40081": "Operation not fully succeeded.",
+     "40082": "Only file owner can perform this action.",
+     "49003": "This can't be undone anymore.",
++    "49004": "You already have 3 videos waiting to be trimmed. Try again when one is done.",
+     "49001": "Deleting favorites has to be confirmed. Do it from the web page.",
+     "49002": "The owner of these files protected at least one of them: nothing was deleted.",
+     "40080": "Incorrect email or password.",
+diff --git a/public/locales/en-US/dashboard.json b/public/locales/en-US/dashboard.json
+index afd989b..3625d8b 100644
+--- a/public/locales/en-US/dashboard.json
++++ b/public/locales/en-US/dashboard.json
+@@ -1527,6 +1527,7 @@
+     "extract_archive": "Extract archive",
+     "relocate": "Relocate",
+     "remote_download": "Remote download",
++    "trim_video": "Trim video",
+     "media_meta": "Media metadata",
+     "entity_recycle_routine": "Entity recycle routine",
+     "explicit_entity_recycle": "Explicit entity recycle",
+diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
+index 228889b..fa17424 100644
+--- a/public/locales/fr-FR/application.json
++++ b/public/locales/fr-FR/application.json
+@@ -378,6 +378,7 @@
+     "share": "Partager",
+     "rename": "Renommer",
+     "organize": "Organiser",
++    "trimVideo": "Couper",
+     "favorite": "Favori",
+     "addToFavorites": "Ajouter aux favoris",
+     "removeFromFavorites": "Retirer des favoris",
+@@ -614,6 +615,26 @@
+     "deleteOneDescriptionHard": "Êtes-vous sûr de vouloir supprimer définitivement <0>{{name}}</0> ?",
+     "trashOfShareOwner": "Les éléments supprimés vont dans la corbeille du propriétaire de ce partage. Vous pouvez annuler juste après ; ensuite, seul le propriétaire peut les restaurer.",
+     "movedToTrash": "{{num}} élément(s) déplacé(s) dans la corbeille.",
++    "trimTitle": "Couper la vidéo",
++    "trimSave": "Enregistrer une copie",
++    "trimStart": "Début",
++    "trimEnd": "Fin",
++    "trimStartHere": "Commencer ici",
++    "trimEndHere": "Finir ici",
++    "trimPreview": "Aperçu de la sélection",
++    "trimStop": "Arrêter",
++    "trimLength": "Durée : {{length}}",
++    "trimName": "Nom de la copie",
++    "trimNameDes": "Enregistrée dans le même dossier, en MP4. L'original n'est pas modifié.",
++    "trimCantPlay": "Votre navigateur ne peut pas lire ce format. Vous pouvez quand même écrire les temps.",
++    "trimInvalidTime": "Écrivez les temps comme 1:02.5",
++    "trimEndBeforeStart": "La fin doit être après le début",
++    "trimTooLong": "{{num}} minutes au maximum",
++    "trimOutside": "Le début est après la fin de la vidéo",
++    "trimWaiting": "Découpe en attente…",
++    "trimming": "Découpe en cours : {{percent}} %",
++    "trimReady": "« {{name}} » est prête.",
++    "trimFailed": "La vidéo n'a pas pu être coupée.",
+     "deleteAnyway": "Supprimer quand même",
+     "deleteFavorite": "« {{name}} » fait partie de vos favoris. Supprimer quand même ?",
+     "deleteFolderWithFavorites": "« {{name}} » contient {{num}} de vos favoris : {{names}}. Supprimer quand même ?",
+@@ -1103,6 +1124,9 @@
+     "desktopAppDescription": "Connectez et gérez vos fichiers cloud comme un disque local, avec synchronisation bidirectionnelle, accès hors ligne et plus encore.",
+     "relocateFileTo": "Relocaliser la stratégie de stockage vers {{policy}} pour <0></0>{{more}}",
+     "extractFileTo": "Extraire <0></0>{{more}} vers <1></1>",
++    "trimVideo": "Couper la vidéo",
++    "trimVideoDes": "Création de la nouvelle vidéo",
++    "trimVideoTo": "Couper <0></0> vers <1></1>",
+     "createArchiveTo": "Créer un fichier d'archive vers <1></1> pour <0></0>{{more}}",
+     "importFileTo": "Importer des fichiers de {{policy}} vers <0></0>"
+   },
+diff --git a/public/locales/fr-FR/common.json b/public/locales/fr-FR/common.json
+index 2f90ee1..fecd5ee 100644
+--- a/public/locales/fr-FR/common.json
++++ b/public/locales/fr-FR/common.json
+@@ -96,6 +96,7 @@
+     "40081": "Opération pas entièrement réussie.",
+     "40082": "Seul le propriétaire du fichier peut effectuer cette action.",
+     "49003": "Cette action ne peut plus être annulée.",
++    "49004": "Vous avez déjà 3 vidéos en attente de découpe. Réessayez quand l'une d'elles sera prête.",
+     "49001": "La suppression d'un favori doit être confirmée. Faites-la depuis la page web.",
+     "49002": "Le propriétaire a protégé au moins un de ces fichiers : rien n'a été supprimé.",
+     "40080": "E-mail ou mot de passe incorrect.",
+diff --git a/public/locales/fr-FR/dashboard.json b/public/locales/fr-FR/dashboard.json
+index 3834625..387a34e 100644
+--- a/public/locales/fr-FR/dashboard.json
++++ b/public/locales/fr-FR/dashboard.json
+@@ -1525,6 +1525,7 @@
+     "extract_archive": "Extraire une archive",
+     "relocate": "Relocaliser",
+     "remote_download": "Téléchargement distant",
++    "trim_video": "Découpe de vidéo",
+     "media_meta": "Métadonnées média",
+     "entity_recycle_routine": "Routine de recyclage d'entité",
+     "explicit_entity_recycle": "Recyclage d'entité explicite",
+diff --git a/src/api/api.ts b/src/api/api.ts
+index 566d0c7..7e2f048 100644
+--- a/src/api/api.ts
++++ b/src/api/api.ts
+@@ -106,11 +106,14 @@ import {
+   ArchiveWorkflowService,
+   DownloadWorkflowService,
+   ImportWorkflowService,
++  ListTaskCategory,
+   ListTaskService,
+   RebuildFTSIndexWorkflowService,
+   SetDownloadFilesService,
+   TaskListResponse,
+   TaskProgresses,
++  TaskStatus,
++  TrimVideoService,
+   TaskResponse,
+ } from "./workflow.ts";
+ 
+@@ -876,6 +879,40 @@ export function sendExtractArchive(req: ArchiveWorkflowService): ThunkResponse<T
+   };
+ }
+ 
++export function sendTrimVideo(req: TrimVideoService): ThunkResponse<TaskResponse> {
++  return async (dispatch, _getState) => {
++    return await dispatch(
++      send(
++        "/workflow/trim",
++        {
++          data: req,
++          method: "POST",
++        },
++        {
++          ...defaultOpts,
++        },
++      ),
++    );
++  };
++}
++
++// State of a video being trimmed. Asked again and again, so errors aren't shown.
++export function getTrimTask(id: string): ThunkResponse<{ task?: TaskResponse; percent: number }> {
++  return async (dispatch, _getState) => {
++    const opts = { ...defaultOpts, bypassSnackbar: () => true };
++    const list: TaskListResponse = await dispatch(
++      send("/workflow", { params: { page_size: 50, category: ListTaskCategory.general }, method: "GET" }, opts),
++    );
++    const task = list.tasks.find((t) => t.id == id);
++    let percent = 0;
++    if (task?.status == TaskStatus.processing || task?.status == TaskStatus.suspending) {
++      const progress: TaskProgresses = await dispatch(send("/workflow/progress/" + id, { method: "GET" }, opts));
++      percent = progress?.trim?.current ?? 0;
++    }
++    return { task, percent };
++  };
++}
++
+ export function getTasks(req: ListTaskService): ThunkResponse<TaskListResponse> {
+   return async (dispatch, _getState) => {
+     return await dispatch(
+diff --git a/src/api/workflow.ts b/src/api/workflow.ts
+index 351cb92..c82c9b6 100644
+--- a/src/api/workflow.ts
++++ b/src/api/workflow.ts
+@@ -103,6 +103,14 @@ export interface DownloadWorkflowService {
+   dst: string;
+ }
+ 
++export interface TrimVideoService {
++  uri: string;
++  // In seconds
++  start: number;
++  end: number;
++  name: string;
++}
++
+ export interface ImportWorkflowService {
+   src: string;
+   dst: string;
+@@ -133,6 +141,7 @@ export enum TaskType {
+   explicit_entity_recycle = "explicit_entity_recycle",
+   upload_sentinel_check = "upload_sentinel_check",
+   import = "import",
++  trim_video = "trim_video",
+   full_text_index = "full_text_index",
+   full_text_copy = "full_text_copy",
+   full_text_change_owner = "full_text_change_owner",
+diff --git a/src/component/Admin/Task/TaskFilterPopover.tsx b/src/component/Admin/Task/TaskFilterPopover.tsx
+index 67cb955..2fbbc75 100644
+--- a/src/component/Admin/Task/TaskFilterPopover.tsx
++++ b/src/component/Admin/Task/TaskFilterPopover.tsx
+@@ -130,6 +130,7 @@ const TaskFilterPopover = ({
+               TaskType.explicit_entity_recycle,
+               TaskType.upload_sentinel_check,
+               TaskType.import,
++              TaskType.trim_video,
+               TaskType.full_text_rebuild,
+               TaskType.full_text_index,
+               TaskType.full_text_copy,
+diff --git a/src/component/FileManager/ContextMenu/ContextMenu.tsx b/src/component/FileManager/ContextMenu/ContextMenu.tsx
+index d37817a..c4967dc 100644
+--- a/src/component/FileManager/ContextMenu/ContextMenu.tsx
++++ b/src/component/FileManager/ContextMenu/ContextMenu.tsx
+@@ -2,7 +2,7 @@ import { Box, Divider, ListItemIcon, ListItemText, Menu, MenuItem, styled, Typog
+ import { useCallback, useMemo } from "react";
+ import { useTranslation } from "react-i18next";
+ import { closeContextMenu } from "../../../redux/fileManagerSlice.ts";
+-import { CreateNewDialogType } from "../../../redux/globalStateSlice.ts";
++import { CreateNewDialogType, setTrimDialog } from "../../../redux/globalStateSlice.ts";
+ import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
+ import { downloadFiles } from "../../../redux/thunks/download.ts";
+ import {
+@@ -44,6 +44,7 @@ import LinkOutlined from "../../Icons/LinkOutlined.tsx";
+ import Open from "../../Icons/Open.tsx";
+ import RenameOutlined from "../../Icons/RenameOutlined.tsx";
+ import ShareOutlined from "../../Icons/ShareOutlined.tsx";
++import Cut from "../../Icons/Cut.tsx";
+ import Star from "../../Icons/Star.tsx";
+ import StarFilled from "../../Icons/StarFilled.tsx";
+ import Tag from "../../Icons/Tag.tsx";
+@@ -129,6 +130,7 @@ const ContextMenu = ({ fmIndex = 0 }: ContextMenuProps) => {
+     displayOpt.showCreateFile ||
+     displayOpt.showShare ||
+     displayOpt.showRename ||
++    displayOpt.showTrim ||
+     displayOpt.showCopy ||
+     displayOpt.showDirectLink;
+   let part3 =
+@@ -272,6 +274,19 @@ const ContextMenu = ({ fmIndex = 0 }: ContextMenuProps) => {
+           <ListItemText>{t("application:fileManager.rename")}</ListItemText>
+         </SquareMenuItem>
+       )}
++      {displayOpt.showTrim && (
++        <SquareMenuItem
++          onClick={() => {
++            onClose();
++            dispatch(setTrimDialog({ open: true, file: targets[0] }));
++          }}
++        >
++          <ListItemIcon>
++            <Cut fontSize="small" />
++          </ListItemIcon>
++          <ListItemText>{t("application:fileManager.trimVideo")}</ListItemText>
++        </SquareMenuItem>
++      )}
+       {displayOpt.showCopy && (
+         <SquareMenuItem onClick={() => dispatch(dialogBasedMoveCopy(fmIndex, targets, true))}>
+           <ListItemIcon>
+diff --git a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
+index d5bf8f5..4ea6972 100644
+--- a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
++++ b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
+@@ -9,6 +9,7 @@ import SessionManager from "../../../session";
+ import { fileExtension } from "../../../util";
+ import Boolset from "../../../util/boolset.ts";
+ import { canManageInShare, canTagInShare } from "../../../util/permission.ts";
++import { canTrim } from "../../../util/trim.ts";
+ import CrUri, { Filesystem } from "../../../util/uri.ts";
+ import { FileManagerIndex } from "../FileManager.tsx";
+ 
+@@ -71,6 +72,7 @@ export interface DisplayOption {
+   showMove?: boolean;
+   showTags?: boolean;
+   showStar?: boolean;
++  showTrim?: boolean;
+   showChangeFolderColor?: boolean;
+   showChangeIcon?: boolean;
+   showCustomProps?: boolean;
+@@ -244,6 +246,7 @@ export const getActionOpt = (
+     !display.hasTrashFile &&
+     parentUrl.fs() == Filesystem.my &&
+     !!display.andCapability?.enabled(NavigatorCapability.update_metadata);
++  display.showTrim = targets.length == 1 && canTrim(targets[0]);
+   display.showChangeFolderColor =
+     display.hasUpdatable &&
+     !display.hasFile &&
+diff --git a/src/component/FileManager/Dialogs/Dialogs.tsx b/src/component/FileManager/Dialogs/Dialogs.tsx
+index 5272aa9..ee675af 100644
+--- a/src/component/FileManager/Dialogs/Dialogs.tsx
++++ b/src/component/FileManager/Dialogs/Dialogs.tsx
+@@ -19,6 +19,7 @@ import CodeViewer from "../../Viewers/CodeViewer/CodeViewer.tsx";
+ import DrawIOViewer from "../../Viewers/DrawIO/DrawIOViewer.tsx";
+ import MarkdownViewer from "../../Viewers/MarkdownEditor/MarkdownViewer.tsx";
+ import ModelViewer from "../../Viewers/ModelViewer/ModelViewer.tsx";
++import TrimDialog from "../../Viewers/Video/TrimDialog.tsx";
+ import VideoViewer from "../../Viewers/Video/VideoViewer.tsx";
+ import PdfViewer from "../../Viewers/PdfViewer.tsx";
+ import CustomViewer from "../../Viewers/CustomViewer.tsx";
+@@ -36,6 +37,7 @@ import DirectLinks from "./DirectLinks/DirectLinks.tsx";
+ import DirectLinksControl from "./DirectLinksControl.tsx";
+ 
+ const Dialogs = () => {
++  const showTrim = useAppSelector((state) => !!state.globalState.trimDialog);
+   const showCreateArchive = useAppSelector((state) => state.globalState.createArchiveDialogOpen);
+   const showExtractArchive = useAppSelector((state) => state.globalState.extractArchiveDialogOpen);
+   const showRemoteDownload = useAppSelector((state) => state.globalState.remoteDownloadDialogOpen);
+@@ -70,6 +72,7 @@ const Dialogs = () => {
+       <DrawIOViewer />
+       <MarkdownViewer />
+       <VideoViewer />
++      {showTrim && <TrimDialog />}
+       <PdfViewer />
+       <CustomViewer />
+       <EpubViewer />
+diff --git a/src/component/Icons/Cut.tsx b/src/component/Icons/Cut.tsx
+new file mode 100644
+index 0000000..032060f
+--- /dev/null
++++ b/src/component/Icons/Cut.tsx
+@@ -0,0 +1,12 @@
++import { SvgIcon, SvgIconProps } from "@mui/material";
++
++export const cutPath =
++  "M5.92 2.23a.75.75 0 0 0-1.04-.21l-.01.01a.75.75 0 0 0-.2 1.03l6.42 9.6l-1.9 2.84a4 4 0 1 0 1.24.84L12 14l1.57 2.34a4 4 0 1 0 1.24-.84zM7 21.5a2.5 2.5 0 1 1 0-5a2.5 2.5 0 0 1 0 5m10 0a2.5 2.5 0 1 1 0-5a2.5 2.5 0 0 1 0 5m-4.1-10.19l1.35-2.02l5.07-7.58a.75.75 0 0 0-1.25-.83L12 9.96z";
++
++export default function Cut(props: SvgIconProps) {
++  return (
++    <SvgIcon {...props}>
++      <path d={cutPath} />
++    </SvgIcon>
++  );
++}
+diff --git a/src/component/Pages/Tasks/StepProgressPopover.tsx b/src/component/Pages/Tasks/StepProgressPopover.tsx
+index 98fdd44..f870195 100644
+--- a/src/component/Pages/Tasks/StepProgressPopover.tsx
++++ b/src/component/Pages/Tasks/StepProgressPopover.tsx
+@@ -25,6 +25,7 @@ export const ProgressKeys = {
+   imported: "imported",
+   indexed: "indexed",
+   rebuild_index: "rebuild_index",
++  trim: "trim",
+ };
+ 
+ const ProgressBar = ({ pkey, p }: { pkey: string; p: TaskProgress }) => {
+@@ -39,6 +40,16 @@ const ProgressBar = ({ pkey, p }: { pkey: string; p: TaskProgress }) => {
+     );
+   }
+ 
++  if (pkey == ProgressKeys.trim) {
++    return (
++      <StepProgressBar
++        title={t("setting.trimVideo")}
++        secondary={`${p.current} %`}
++        progress={(100 * p.current) / Math.max(p.total, 1)}
++      />
++    );
++  }
++
+   if (pkey == ProgressKeys.imported) {
+     return (
+       <StepProgressBar
+diff --git a/src/component/Pages/Tasks/TaskCard.tsx b/src/component/Pages/Tasks/TaskCard.tsx
+index cfd468f..1de59fb 100644
+--- a/src/component/Pages/Tasks/TaskCard.tsx
++++ b/src/component/Pages/Tasks/TaskCard.tsx
+@@ -23,6 +23,7 @@ import { DefaultButton } from "../../Common/StyledComponents.tsx";
+ import FileIcon from "../../FileManager/Explorer/FileIcon.tsx";
+ import Archive from "../../Icons/Archive.tsx";
+ import ArchiveArrow from "../../Icons/ArchiveArrow.tsx";
++import Cut from "../../Icons/Cut.tsx";
+ import ArrowImport from "../../Icons/ArrowImport.tsx";
+ import StorageOutlined from "../../Icons/StorageOutlined.tsx";
+ import TaskDetail from "./TaskDetail.tsx";
+@@ -105,6 +106,7 @@ const taskIconsMap: {
+   [TaskType.extract_archive]: ArchiveArrow,
+   [TaskType.relocate]: StorageOutlined,
+   [TaskType.import]: ArrowImport,
++  [TaskType.trim_video]: Cut,
+ };
+ 
+ const TaskCard = ({ loading, showProgress, onLoad, task }: TaskCardProps) => {
+diff --git a/src/component/Pages/Tasks/TaskProgress.tsx b/src/component/Pages/Tasks/TaskProgress.tsx
+index bc47352..acc2b30 100644
+--- a/src/component/Pages/Tasks/TaskProgress.tsx
++++ b/src/component/Pages/Tasks/TaskProgress.tsx
+@@ -164,6 +164,18 @@ const stepOptions: {
+       completedStep,
+     ],
+   ],
++  [TaskType.trim_video]: [
++    [
++      queueingStep,
++      {
++        title: "setting.trimVideo",
++        state: "encode",
++        description: "setting.trimVideoDes",
++        supportProgress: true,
++      },
++      completedStep,
++    ],
++  ],
+   [TaskType.create_archive]: [
+     // Master
+     [
+diff --git a/src/component/Pages/Tasks/TaskSummaryTitle.tsx b/src/component/Pages/Tasks/TaskSummaryTitle.tsx
+index cf02651..e68bd18 100644
+--- a/src/component/Pages/Tasks/TaskSummaryTitle.tsx
++++ b/src/component/Pages/Tasks/TaskSummaryTitle.tsx
+@@ -108,6 +108,22 @@ const TaskSummaryTitle = ({ type, summary, isInDashboard = false }: TaskSummaryT
+           ]}
+         />
+       );
++    case TaskType.trim_video:
++      return (
++        <Trans
++          i18nKey="setting.trimVideoTo"
++          components={[
++            <StyledFileBadge
++              variant={"outlined"}
++              simplifiedFile={{ type: FileType.file, path: summary?.props.src ?? newMyUri("").toString() }}
++            />,
++            <StyledFileBadge
++              variant={"outlined"}
++              simplifiedFile={{ type: FileType.file, path: summary?.props.dst ?? newMyUri("").toString() }}
++            />,
++          ]}
++        />
++      );
+     case TaskType.full_text_rebuild:
+       return (
+         <Typography variant={"inherit"}>
+diff --git a/src/component/Viewers/Video/TrimDialog.tsx b/src/component/Viewers/Video/TrimDialog.tsx
+new file mode 100644
+index 0000000..42d2d73
+--- /dev/null
++++ b/src/component/Viewers/Video/TrimDialog.tsx
+@@ -0,0 +1,290 @@
++import { Alert, Box, Button, DialogContent, Slider, Stack, TextField, Typography } from "@mui/material";
++import { useSnackbar } from "notistack";
++import { useCallback, useEffect, useMemo, useRef, useState } from "react";
++import { useTranslation } from "react-i18next";
++import { getFileEntityUrl, sendTrimVideo } from "../../../api/api.ts";
++import { Metadata } from "../../../api/explorer.ts";
++import { closeTrimDialog } from "../../../redux/globalStateSlice.ts";
++import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
++import { fileNameNoExt, getFileLinkedUri } from "../../../util";
++import { formatTime, parseTime } from "../../../util/trim.ts";
++import { OutlineIconTextField } from "../../Common/Form/OutlineIconTextField.tsx";
++import DraggableDialog from "../../Dialogs/DraggableDialog.tsx";
++import Cut from "../../Icons/Cut.tsx";
++import Play from "../../Icons/Play.tsx";
++import TrimProgress from "./TrimProgress.tsx";
++
++// The server has the same limits
++const minSeconds = 0.1;
++const maxSeconds = 10 * 60;
++
++const round = (seconds: number) => Math.round(seconds * 1000) / 1000;
++
++const TrimDialog = () => {
++  const { t } = useTranslation();
++  const dispatch = useAppDispatch();
++  const { enqueueSnackbar } = useSnackbar();
++  const state = useAppSelector((state) => state.globalState.trimDialog);
++  const file = state?.file;
++
++  const video = useRef<HTMLVideoElement>(null);
++  const [src, setSrc] = useState("");
++  const [unplayable, setUnplayable] = useState(false);
++  const [duration, setDuration] = useState(0);
++  const [start, setStart] = useState("");
++  const [end, setEnd] = useState("");
++  const [name, setName] = useState("");
++  const [loading, setLoading] = useState(false);
++  const [previewing, setPreviewing] = useState(false);
++
++  useEffect(() => {
++    if (!state?.open || !file) {
++      setSrc("");
++      setPreviewing(false);
++      return;
++    }
++
++    const known = parseFloat(file.metadata?.[Metadata.stream_duration] ?? "") || 0;
++    setDuration(known);
++    setStart(formatTime(state.position ?? 0));
++    setEnd(known ? formatTime(known) : "");
++    setName(`${fileNameNoExt(file.name)} (trim)`);
++    setUnplayable(false);
++
++    let active = true;
++    dispatch(getFileEntityUrl({ uris: [getFileLinkedUri(file)] }))
++      .then((res) => active && setSrc(res.urls[0].url))
++      .catch(() => active && setUnplayable(true));
++    return () => {
++      active = false;
++    };
++  }, [state?.open, file?.path]);
++
++  const from = parseTime(start);
++  const to = parseTime(end);
++  const length = from !== undefined && to !== undefined ? round(to - from) : undefined;
++  const error = useMemo(() => {
++    if (start === "" || end === "") {
++      return "";
++    }
++    if (from === undefined || to === undefined) {
++      return t("application:modals.trimInvalidTime");
++    }
++    if (length === undefined || length < minSeconds) {
++      return t("application:modals.trimEndBeforeStart");
++    }
++    if (length > maxSeconds) {
++      return t("application:modals.trimTooLong", { num: maxSeconds / 60 });
++    }
++    if (duration && from >= duration) {
++      return t("application:modals.trimOutside");
++    }
++    return "";
++  }, [start, end, from, to, length, duration, t]);
++  const valid = !error && length !== undefined && !!name.trim();
++
++  const onLoaded = useCallback(() => {
++    const el = video.current;
++    if (!el) {
++      return;
++    }
++    if (isFinite(el.duration) && el.duration > 0) {
++      const real = round(el.duration);
++      setDuration(real);
++      setEnd((current) => {
++        const time = parseTime(current);
++        // Times known by the server may be a bit off
++        return time === undefined || Math.abs(time - real) < 1 || time > real ? formatTime(real) : current;
++      });
++    }
++    el.currentTime = state?.position ?? 0;
++  }, [state?.position]);
++
++  // Stops the preview at the end of the selection
++  useEffect(() => {
++    if (!previewing) {
++      return;
++    }
++    let frame = 0;
++    const watch = () => {
++      const el = video.current;
++      if (!el || el.paused || el.ended || to === undefined || el.currentTime >= to) {
++        el?.pause();
++        setPreviewing(false);
++        return;
++      }
++      frame = requestAnimationFrame(watch);
++    };
++    frame = requestAnimationFrame(watch);
++    return () => cancelAnimationFrame(frame);
++  }, [previewing, to]);
++
++  const preview = useCallback(() => {
++    const el = video.current;
++    if (!el || from === undefined) {
++      return;
++    }
++    if (previewing) {
++      el.pause();
++      setPreviewing(false);
++      return;
++    }
++    el.currentTime = from;
++    el.play()
++      .then(() => setPreviewing(true))
++      .catch(() => {});
++  }, [from, previewing]);
++
++  const seek = useCallback((time: number) => {
++    const el = video.current;
++    if (el) {
++      setPreviewing(false);
++      el.pause();
++      el.currentTime = time;
++    }
++  }, []);
++
++  const onSlide = useCallback(
++    (_e: Event, value: number | number[], thumb: number) => {
++      const [low, high] = value as number[];
++      if (high - low < minSeconds) {
++        return;
++      }
++      // Only the handle that moves, the other one may be more precise than the slider
++      thumb == 0 ? setStart(formatTime(low)) : setEnd(formatTime(high));
++      seek(thumb == 0 ? low : high);
++    },
++    [seek],
++  );
++
++  const onClose = useCallback(() => {
++    dispatch(closeTrimDialog());
++  }, [dispatch]);
++
++  const onAccept = useCallback(() => {
++    if (!file || !valid || from === undefined || to === undefined) {
++      return;
++    }
++    setLoading(true);
++    dispatch(sendTrimVideo({ uri: getFileLinkedUri(file), start: from, end: to, name: name.trim() }))
++      .then((task) => {
++        dispatch(closeTrimDialog());
++        const key = `trim-${task.id}`;
++        enqueueSnackbar({
++          key,
++          message: <TrimProgress taskId={task.id} snackbarId={key} />,
++          variant: "info",
++          persist: true,
++        });
++      })
++      .catch(() => {})
++      .finally(() => setLoading(false));
++  }, [file, valid, from, to, name, dispatch, enqueueSnackbar]);
++
++  const onVideo = !unplayable && !!src;
++  return (
++    <DraggableDialog
++      title={t("application:modals.trimTitle")}
++      showActions
++      showCancel
++      loading={loading}
++      disabled={!valid}
++      okText={t("application:modals.trimSave")}
++      onAccept={onAccept}
++      dialogProps={{
++        open: state?.open ?? false,
++        onClose,
++        fullWidth: true,
++        maxWidth: "sm",
++        disableRestoreFocus: true,
++      }}
++    >
++      <DialogContent>
++        <Stack spacing={2}>
++          {unplayable ? (
++            <Alert severity="info">{t("application:modals.trimCantPlay")}</Alert>
++          ) : (
++            <Box
++              component="video"
++              ref={video}
++              src={src || undefined}
++              controls
++              controlsList="nofullscreen nodownload"
++              disablePictureInPicture
++              playsInline
++              onLoadedMetadata={onLoaded}
++              onError={() => src && setUnplayable(true)}
++              sx={{ width: "100%", maxHeight: "45vh", minHeight: 160, bgcolor: "common.black", borderRadius: 1 }}
++            />
++          )}
++          {duration > 0 && (
++            <Box sx={{ px: 1.5 }}>
++              <Slider
++                value={[Math.min(from ?? 0, duration), Math.min(to ?? duration, duration)]}
++                min={0}
++                max={duration}
++                step={duration > 60 ? 0.1 : 0.05}
++                disableSwap
++                onChange={onSlide}
++                getAriaLabel={(i) => t(i == 0 ? "application:modals.trimStart" : "application:modals.trimEnd")}
++                getAriaValueText={formatTime}
++                valueLabelDisplay="auto"
++                valueLabelFormat={formatTime}
++              />
++            </Box>
++          )}
++          <Stack direction="row" spacing={2}>
++            {[
++              { label: "trimStart", here: "trimStartHere", value: start, set: setStart },
++              { label: "trimEnd", here: "trimEndHere", value: end, set: setEnd },
++            ].map(({ label, here, value, set }) => (
++              <Stack key={label} spacing={0.5} sx={{ flex: 1 }}>
++                <TextField
++                  size="small"
++                  fullWidth
++                  label={t(`application:modals.${label}`)}
++                  placeholder="0:00.0"
++                  value={value}
++                  error={!!error}
++                  onChange={(e) => set(e.target.value)}
++                  onBlur={() => {
++                    const time = parseTime(value);
++                    if (time !== undefined) {
++                      set(formatTime(time));
++                    }
++                  }}
++                />
++                {onVideo && (
++                  <Button size="small" onClick={() => set(formatTime(round(video.current?.currentTime ?? 0)))}>
++                    {t(`application:modals.${here}`)}
++                  </Button>
++                )}
++              </Stack>
++            ))}
++          </Stack>
++          <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between">
++            <Typography variant="body2" color={error ? "error" : "text.secondary"}>
++              {error || (length !== undefined && t("application:modals.trimLength", { length: formatTime(length) }))}
++            </Typography>
++            {onVideo && (
++              <Button size="small" startIcon={previewing ? undefined : <Play />} disabled={!!error} onClick={preview} sx={{ flexShrink: 0 }}>
++                {t(previewing ? "application:modals.trimStop" : "application:modals.trimPreview")}
++              </Button>
++            )}
++          </Stack>
++          <OutlineIconTextField
++            icon={<Cut />}
++            variant="outlined"
++            value={name}
++            onChange={(e) => setName(e.target.value)}
++            label={t("application:modals.trimName")}
++            helperText={t("application:modals.trimNameDes")}
++            fullWidth
++          />
++        </Stack>
++      </DialogContent>
++    </DraggableDialog>
++  );
++};
++
++export default TrimDialog;
+diff --git a/src/component/Viewers/Video/TrimProgress.tsx b/src/component/Viewers/Video/TrimProgress.tsx
+new file mode 100644
+index 0000000..67de006
+--- /dev/null
++++ b/src/component/Viewers/Video/TrimProgress.tsx
+@@ -0,0 +1,102 @@
++import { Button } from "@mui/material";
++import { closeSnackbar, enqueueSnackbar, SnackbarKey } from "notistack";
++import { useEffect, useState } from "react";
++import { useTranslation } from "react-i18next";
++import { getFileInfo, getTrimTask } from "../../../api/api.ts";
++import { TaskStatus } from "../../../api/workflow.ts";
++import { useAppDispatch } from "../../../redux/hooks.ts";
++import { openViewers } from "../../../redux/thunks/viewer.ts";
++import CrUri from "../../../util/uri.ts";
++import { DefaultCloseAction, ViewTaskAction } from "../../Common/Snackbar/snackbar.tsx";
++import { FileManagerIndex } from "../../FileManager/FileManager.tsx";
++
++const pollInterval = 2000;
++const maxFailures = 10;
++
++const OpenVideoAction = (path: string) => (snackbarId: SnackbarKey | undefined) => {
++  const { t } = useTranslation();
++  const dispatch = useAppDispatch();
++  const Close = DefaultCloseAction(snackbarId);
++
++  return (
++    <>
++      <Button
++        onClick={() => {
++          closeSnackbar(snackbarId);
++          dispatch(getFileInfo({ uri: path }))
++            .then((file) => dispatch(openViewers(FileManagerIndex.main, file)))
++            .catch(() => {});
++        }}
++        color="inherit"
++        size="small"
++      >
++        {t("application:modals.view")}
++      </Button>
++      {Close}
++    </>
++  );
++};
++
++// Message that follows a video being trimmed, then gives way to its result
++const TrimProgress = ({ taskId, snackbarId }: { taskId: string; snackbarId: SnackbarKey }) => {
++  const { t } = useTranslation();
++  const dispatch = useAppDispatch();
++  const [percent, setPercent] = useState(0);
++
++  useEffect(() => {
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    let stopped = false;
++    let failures = 0;
++
++    const poll = async () => {
++      try {
++        const { task, percent } = await dispatch(getTrimTask(taskId));
++        failures = 0;
++        if (stopped) {
++          return;
++        }
++        if (task?.status == TaskStatus.completed) {
++          const dst = task.summary?.props.dst ?? "";
++          closeSnackbar(snackbarId);
++          enqueueSnackbar({
++            message: t("application:modals.trimReady", {
++              name: new CrUri(dst).elements().pop(),
++              interpolation: { escapeValue: false },
++            }),
++            variant: "success",
++            action: OpenVideoAction(dst),
++          });
++          return;
++        }
++        if (!task || task.status == TaskStatus.error || task.status == TaskStatus.canceled) {
++          closeSnackbar(snackbarId);
++          enqueueSnackbar({
++            message: t("application:modals.trimFailed"),
++            variant: "error",
++            action: ViewTaskAction(),
++          });
++          return;
++        }
++        setPercent(percent);
++      } catch (e) {
++        if (++failures >= maxFailures) {
++          closeSnackbar(snackbarId);
++          return;
++        }
++      }
++      if (!stopped) {
++        timer = setTimeout(poll, pollInterval);
++      }
++    };
++
++    timer = setTimeout(poll, pollInterval / 2);
++    return () => {
++      stopped = true;
++      clearTimeout(timer);
++    };
++  }, [taskId]);
++
++  return <>{t(percent ? "application:modals.trimming" : "application:modals.trimWaiting", { percent })}</>;
++};
++
++export default TrimProgress;
+diff --git a/src/component/Viewers/Video/VideoViewer.tsx b/src/component/Viewers/Video/VideoViewer.tsx
+index 95686e9..43ef381 100644
+--- a/src/component/Viewers/Video/VideoViewer.tsx
++++ b/src/component/Viewers/Video/VideoViewer.tsx
+@@ -15,12 +15,13 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
+ import { useTranslation } from "react-i18next";
+ import { getFileEntityUrl } from "../../../api/api.ts";
+ import { FileResponse } from "../../../api/explorer.ts";
+-import { closeVideoViewer, setVideoViewer } from "../../../redux/globalStateSlice.ts";
++import { closeVideoViewer, setTrimDialog, setVideoViewer } from "../../../redux/globalStateSlice.ts";
+ import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
+ import { loadMorePages } from "../../../redux/thunks/filemanager.ts";
+ import { findSubtitleOptions, getVideoPlaylist } from "../../../redux/thunks/viewer.ts";
+ import SessionManager, { UserSettings } from "../../../session";
+ import { fileExtension, fileNameNoExt, getFileLinkedUri } from "../../../util";
++import { canTrim } from "../../../util/trim.ts";
+ import CrUri from "../../../util/uri.ts";
+ import { DenseDivider, SquareMenuItem } from "../../FileManager/ContextMenu/ContextMenu.tsx";
+ import { FileManagerIndex } from "../../FileManager/FileManager.tsx";
+@@ -121,7 +122,7 @@ const VideoViewer = () => {
+   const playerKey = useMemo(() => {
+     const file = viewerState?.file;
+     const dedicated = dedicatedPlayerExts.includes(fileExtension(file?.name ?? "") ?? "") || !!chapters?.length;
+-    return dedicated ? (file?.path ?? "") : "shared";
++    return dedicated ? file?.path ?? "" : "shared";
+   }, [viewerState?.file, chapters]);
+   const art = player && player.key === playerKey ? player.art : null;
+ 
+@@ -176,14 +177,27 @@ const VideoViewer = () => {
+     }
+   }, [files]);
+ 
+-  const playlistActions = useRef({ playPrevious, playNext });
+-  playlistActions.current = { playPrevious, playNext };
++  // An older version can't be trimmed, only the current one
++  const trimmable = !viewerState?.version && canTrim(viewerState?.file);
++  const trim = useCallback(() => {
++    if (!art || !viewerState?.file) {
++      return;
++    }
++    // From here, unless there's nothing left to keep
++    const position = art.duration - art.currentTime > 0.5 ? Math.round(art.currentTime * 1000) / 1000 : 0;
++    art.fullscreen = false;
++    dispatch(closeVideoViewer());
++    dispatch(setTrimDialog({ open: true, file: viewerState.file, position }));
++  }, [art, viewerState?.file, dispatch]);
++
++  const playlistActions = useRef({ playPrevious, playNext, trim });
++  playlistActions.current = { playPrevious, playNext, trim };
+ 
+   useEffect(() => {
+     if (art) {
+-      updatePlaylistControls(art, hasPrevious, hasNext);
++      updatePlaylistControls(art, hasPrevious, hasNext, trimmable);
+     }
+-  }, [art, hasPrevious, hasNext]);
++  }, [art, hasPrevious, hasNext, trimmable]);
+ 
+   const subtitleStyle = useMemo(() => {
+     return SessionManager.getWithFallback(UserSettings.SubtitleStyle) as SubtitleStyle;
+@@ -324,8 +338,9 @@ const VideoViewer = () => {
+       previous: t("application:fileManager.previousVideo"),
+       next: t("application:fileManager.nextVideo"),
+       autoplay: t("application:fileManager.autoplayNextVideo"),
++      trim: t("application:fileManager.trimVideo"),
+     });
+-    updatePlaylistControls(art, hasPrevious, hasNext);
++    updatePlaylistControls(art, hasPrevious, hasNext, trimmable);
+   }, [art]);
+ 
+   // Load the video, also when switching to another one in the same player
+diff --git a/src/component/Viewers/Video/playlistControls.ts b/src/component/Viewers/Video/playlistControls.ts
+index 3b691c6..05495fd 100644
+--- a/src/component/Viewers/Video/playlistControls.ts
++++ b/src/component/Viewers/Video/playlistControls.ts
+@@ -1,25 +1,34 @@
+ import Artplayer from "artplayer";
+ import { MutableRefObject } from "react";
++import { cutPath } from "../../Icons/Cut.tsx";
+ import SessionManager, { UserSettings } from "../../../session";
+ 
+ export interface PlaylistActions {
+   playPrevious: () => void;
+   playNext: () => void;
++  trim: () => void;
+ }
+ 
+ export interface PlaylistLabels {
+   previous: string;
+   next: string;
+   autoplay: string;
++  trim: string;
+ }
+ 
+ const previousControl = "previous-video";
+ const nextControl = "next-video";
++const trimControl = "trim-video";
+ 
+ const icon = (path: string) =>
+   `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="${path}"/></svg>`;
+-const previousIcon = icon("M6 5.5a1 1 0 0 1 2 0v5.2l9.4-5.9A1 1 0 0 1 19 5.6v12.8a1 1 0 0 1-1.6.8L8 13.3v5.2a1 1 0 0 1-2 0z");
+-const nextIcon = icon("M18 5.5a1 1 0 0 0-2 0v5.2L6.6 4.8A1 1 0 0 0 5 5.6v12.8a1 1 0 0 0 1.6.8l9.4-5.9v5.2a1 1 0 0 0 2 0z");
++const previousIcon = icon(
++  "M6 5.5a1 1 0 0 1 2 0v5.2l9.4-5.9A1 1 0 0 1 19 5.6v12.8a1 1 0 0 1-1.6.8L8 13.3v5.2a1 1 0 0 1-2 0z",
++);
++const nextIcon = icon(
++  "M18 5.5a1 1 0 0 0-2 0v5.2L6.6 4.8A1 1 0 0 0 5 5.6v12.8a1 1 0 0 0 1.6.8l9.4-5.9v5.2a1 1 0 0 0 2 0z",
++);
++const trimIcon = icon(cutPath);
+ 
+ const isTyping = (event: KeyboardEvent) => {
+   const target = event.target as HTMLElement | null;
+@@ -50,6 +59,14 @@ export const addPlaylistControls = (
+     tooltip: `${labels.next} (Shift+N)`,
+     click: () => actions.current.playNext(),
+   });
++  art.controls.add({
++    name: trimControl,
++    position: "right",
++    index: 5,
++    html: trimIcon,
++    tooltip: labels.trim,
++    click: () => actions.current.trim(),
++  });
+ 
+   art.setting.add({
+     name: "autoplay-next",
+@@ -83,10 +100,11 @@ export const addPlaylistControls = (
+   });
+ };
+ 
+-export const updatePlaylistControls = (art: Artplayer, hasPrevious: boolean, hasNext: boolean) => {
++export const updatePlaylistControls = (art: Artplayer, hasPrevious: boolean, hasNext: boolean, trimmable: boolean) => {
+   [
+     { name: previousControl, visible: hasPrevious },
+     { name: nextControl, visible: hasNext },
++    { name: trimControl, visible: trimmable },
+   ].forEach(({ name, visible }) => {
+     const control = art.controls[name] as HTMLElement | undefined;
+     if (control) {
+diff --git a/src/redux/globalStateSlice.ts b/src/redux/globalStateSlice.ts
+index fca9034..00fd9b1 100644
+--- a/src/redux/globalStateSlice.ts
++++ b/src/redux/globalStateSlice.ts
+@@ -86,6 +86,13 @@ export interface DesktopCallbackState {
+   state: string;
+ }
+ 
++export interface TrimDialogState {
++  open: boolean;
++  file: FileResponse;
++  // Where the selection starts, in seconds
++  position?: number;
++}
++
+ export interface GlobalStateSlice {
+   loading: {
+     headlessFrame: boolean;
+@@ -201,6 +208,9 @@ export interface GlobalStateSlice {
+   createArchiveDialogOpen?: boolean;
+   createArchiveDialogFiles?: FileResponse[];
+ 
++  // Trim a video
++  trimDialog?: TrimDialogState;
++
+   // Extract archive dialog
+   extractArchiveDialogOpen?: boolean;
+   extractArchiveDialogFile?: FileResponse;
+@@ -427,6 +437,7 @@ export const globalStateSlice = createSlice({
+       state.drawIOViewer = undefined;
+       state.markdownViewer = undefined;
+       state.videoViewer = undefined;
++      state.trimDialog = undefined;
+       state.pdfViewer = undefined;
+       state.customViewer = undefined;
+       state.epubViewer = undefined;
+@@ -461,6 +472,12 @@ export const globalStateSlice = createSlice({
+     closeCreateArchiveDialog: (state) => {
+       state.createArchiveDialogOpen = false;
+     },
++    setTrimDialog: (state, action: PayloadAction<TrimDialogState>) => {
++      state.trimDialog = action.payload;
++    },
++    closeTrimDialog: (state) => {
++      state.trimDialog && (state.trimDialog.open = false);
++    },
+     setBatchDownloadLogDialog: (
+       state,
+       action: PayloadAction<{
+@@ -885,6 +902,8 @@ export const {
+   closeExtractArchiveDialog,
+   setCreateArchiveDialog,
+   closeCreateArchiveDialog,
++  setTrimDialog,
++  closeTrimDialog,
+   setBatchDownloadLogDialog,
+   closeBatchDownloadLogDialog,
+   setBatchDownloadLog,
+diff --git a/src/util/trim.ts b/src/util/trim.ts
+new file mode 100644
+index 0000000..7ffaec0
+--- /dev/null
++++ b/src/util/trim.ts
+@@ -0,0 +1,56 @@
++import { FileResponse, FileType, Metadata, NavigatorCapability } from "../api/explorer.ts";
++import SessionManager from "../session";
++import Boolset from "./boolset.ts";
++import { fileExtension } from "./index.ts";
++import CrUri, { Filesystem } from "./uri.ts";
++
++// The server accepts the same ones
++const trimExts = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "flv", "wmv", "ts", "mpg", "mpeg"];
++
++// canTrim checks if the current user can save a part of this video next to it: in their own
++// files, or in a share that allows uploads. The server then grants rename_file in that share.
++export function canTrim(file?: FileResponse): boolean {
++  if (
++    !file ||
++    file.type != FileType.file ||
++    !trimExts.includes(fileExtension(file.name) ?? "") ||
++    file.metadata?.[Metadata.upload_session_id] ||
++    file.metadata?.[Metadata.share_redirect] ||
++    !SessionManager.currentLoginOrNull()
++  ) {
++    return false;
++  }
++
++  const uri = new CrUri(file.path);
++  if (uri.fs() == Filesystem.my) {
++    return !!file.owned;
++  }
++  return (
++    uri.fs() == Filesystem.share &&
++    !uri.is_root() &&
++    !!file.capability &&
++    new Boolset(file.capability).enabled(NavigatorCapability.rename_file)
++  );
++}
++
++// 62.5 => "1:02.5", with at least one and at most three decimals
++export function formatTime(seconds: number): string {
++  const ms = Math.round(Math.max(seconds, 0) * 1000);
++  const total = Math.floor(ms / 1000);
++  const hours = Math.floor(total / 3600);
++  const minutes = Math.floor((total % 3600) / 60);
++  const decimals = String(ms % 1000)
++    .padStart(3, "0")
++    .replace(/0{1,2}$/, "");
++  const pad = (n: number) => String(n).padStart(2, "0");
++  return `${hours ? `${hours}:${pad(minutes)}` : minutes}:${pad(total % 60)}.${decimals}`;
++}
++
++// "1:02.5", "62.5" or "62,5" => 62.5, undefined when it isn't a time
++export function parseTime(text: string): number | undefined {
++  const parts = text.trim().replace(",", ".").split(":");
++  if (parts.length > 3 || !parts.every((p, i) => (i == parts.length - 1 ? /^\d+(\.\d*)?$/ : /^\d+$/).test(p))) {
++    return undefined;
++  }
++  return Math.round(parts.reduce((sum, p) => sum * 60 + parseFloat(p), 0) * 1000) / 1000;
++}

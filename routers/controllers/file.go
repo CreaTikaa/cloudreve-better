@@ -34,6 +34,21 @@ func CreateArchive(c *gin.Context) {
 	}
 }
 
+// TrimVideo creates a task to save a part of a video as a new one
+func TrimVideo(c *gin.Context) {
+	service := ParametersFromContext[*explorer.TrimVideoService](c, explorer.TrimVideoParamCtx{})
+	resp, err := service.CreateTrimTask(c)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+
+	c.JSON(200, serializer.Response{
+		Data: resp,
+	})
+}
+
 // ImportFiles imports files
 func ImportFiles(c *gin.Context) {
 	service := ParametersFromContext[*explorer.ImportWorkflowService](c, explorer.CreateImportParamCtx{})

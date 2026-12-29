@@ -47,6 +47,10 @@ fi
 docker exec "$NAME" sh -c 'ffmpeg -loglevel error -y -f lavfi -i testsrc=duration=3:size=320x240:rate=10 -pix_fmt yuv420p /tmp/clip.mp4 && ffmpeg -loglevel error -y -f lavfi -i testsrc=size=640x480 -frames:v 1 /tmp/pic.jpg'
 docker cp -q "$NAME:/tmp/clip.mp4" "$MEDIA/clip.mp4"
 docker cp -q "$NAME:/tmp/pic.jpg" "$MEDIA/pic.jpg"
+# For trimming: a single keyframe, three audio tracks, an odd size (VP9) and no sound
+docker exec "$NAME" sh -c 'ffmpeg -loglevel error -y -f lavfi -i testsrc=duration=6:size=320x240:rate=30 -f lavfi -i sine=300:duration=6 -f lavfi -i sine=600:duration=6 -f lavfi -i sine=900:duration=6 -map 0 -map 1 -map 2 -map 3 -c:v libx264 -g 600 -pix_fmt yuv420p -c:a aac /tmp/multi.mp4 && ffmpeg -loglevel error -y -f lavfi -i testsrc=duration=3:size=161x121:rate=10 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 /tmp/odd.webm'
+docker cp -q "$NAME:/tmp/multi.mp4" "$MEDIA/multi.mp4"
+docker cp -q "$NAME:/tmp/odd.webm" "$MEDIA/odd.webm"
 
 status=0
 python3 -I "$HERE/e2e.py" "http://127.0.0.1:$PORT" --media "$MEDIA" || status=1
@@ -60,7 +64,8 @@ for f in "1/Rewind/Deadlock/Deep/*v-owner.txt" "1/Rewind/Deadlock/Deep/*v-friend
   fi
 done
 
-errors=$(docker logs "$NAME" 2>&1 | grep -E '\[Error\]|panic' || true)
+# The trim checks upload broken videos and make tasks fail. (The last pattern always follows another error.)
+errors=$(docker logs "$NAME" 2>&1 | grep -E '\[Error\]|panic' | grep -vE 'runtime error in queue "IoIntenseQueue": (nothing to keep|failed to read the video)|runtime error in queue "MediaMetadataQueue": .*failed to invoke ffprobe|Execution failed with error in' || true)
 if [ -n "$errors" ]; then
   echo "FAIL the server logged errors:"; echo "$errors" | head -20
   status=1

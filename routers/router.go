@@ -580,6 +580,13 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				controllers.ExtractArchive,
 			)
 
+			// Create task to save a part of a video as a new one
+			wf.POST("trim",
+				middleware.RequiredScopes(types.ScopeWorkflowWrite),
+				controllers.FromJSON[explorer.TrimVideoService](explorer.TrimVideoParamCtx{}),
+				controllers.TrimVideo,
+			)
+
 			remoteDownload := wf.Group("download")
 			{
 				// Create task to download a file
