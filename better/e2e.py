@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import datetime
 from html import unescape
 
 # Navigator capability bits (pkg/filemanager/fs/dbfs/navigator.go)
@@ -88,14 +89,14 @@ def caps(listing):
     return {i for i in range(len(raw) * 8) if raw[i // 8] & (1 << (i % 8))}
 
 
-def start_upload(uri, token, size, policy):
+def start_upload(uri, token, size, policy, **opts):
     return req("PUT", "/file/upload", {"uri": uri, "size": size, "policy_id": policy,
-                                       "last_modified": 1700000000000}, token)
+                                       "last_modified": 1700000000000, **opts}, token)
 
 
-def upload(uri, token, data=b"hello", policy=None):
+def upload(uri, token, data=b"hello", policy=None, **opts):
     """Upload data to uri; returns the API code of the first failing step, or 0."""
-    s = start_upload(uri, token, len(data), policy)
+    s = start_upload(uri, token, len(data), policy, **opts)
     if s["code"] != 0:
         return s["code"]
     s = s["data"]
@@ -334,6 +335,30 @@ check("a restored file no longer says who deleted it", not [k for k in f.get("me
 r = req("PATCH", "/file/metadata", {"uris": [f"{OM}/by-friend.txt"],
                                     "patches": [{"key": "sys:deleted_by", "value": me[friend]}]}, owner)
 check("nobody can write who deleted a file", r["code"] != 0, r)
+
+# ---------------------------------------------------------------- Cloudreve Desktop
+# Its access token must be announced to expire well before it does, so that it refreshes in time.
+login_token = req("POST", "/session/token", {"email": f"owner{run}@example.com", "password": "pass123456"})["data"]["token"]
+claims = login_token["access_token"].split(".")[1]
+real = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["exp"]
+said = datetime.fromisoformat(re.sub(r"\.\d+", "", login_token["access_expires"]).replace("Z", "+00:00")).timestamp()
+check("an access token still works 5 minutes after its announced expiry", 295 <= real - said <= 305, real - said)
+
+# It replaces a file only if it knows its latest version, but may fill one that was created empty.
+D = f"{MY}/Desktop"
+req("POST", "/file/create", {"uri": D, "type": "folder"}, owner)
+upload(f"{D}/old.mp4", owner, b"old clip", policy)
+stale = file_info(f"{D}/old.mp4", owner)["primary_entity"]
+req("POST", "/file/create", {"uri": f"{D}/clip.mp4.part", "type": "file"}, owner)
+rename(f"{D}/clip.mp4.part", "clip.mp4", owner)
+version = dict(entity_type="version", previous=stale)
+check("a file created empty accepts its content", upload(f"{D}/clip.mp4", owner, b"whole clip", policy, **version) == 0
+      and file_info(f"{D}/clip.mp4", owner)["size"] == 10)
+check("a file with content still refuses an outdated version", upload(f"{D}/clip.mp4", owner, b"other", policy, **version) == 40076
+      and file_info(f"{D}/clip.mp4", owner)["size"] == 10)
+version["previous"] = file_info(f"{D}/clip.mp4", owner)["primary_entity"]
+check("and accepts an up-to-date one", upload(f"{D}/clip.mp4", owner, b"newer", policy, **version) == 0
+      and file_info(f"{D}/clip.mp4", owner)["size"] == 5)
 
 # ---------------------------------------------------------------- chosen users, tags
 third = login(f"third{run}@example.com")

@@ -71,6 +71,12 @@ const (
 	AuthorizationHeader = "Authorization"
 	TokenHeaderPrefix   = "Bearer "
 	RevokeTokenPrefix   = "jwt_revoke_"
+
+	// maxAccessExpiryMargin is how much earlier than its real expiry an access token is
+	// announced to expire. Clients refresh by their own clock and some (Cloudreve Desktop)
+	// ask the user to log in again if a request arrives with an expired token, so a clock
+	// a few seconds slow, or a request sent right at the end, must not be refused.
+	maxAccessExpiryMargin = 5 * time.Minute
 )
 
 type Claims struct {
@@ -286,10 +292,15 @@ func (t *tokenAuth) Issue(ctx context.Context, args *IssueTokenArgs) (*Token, er
 	return &Token{
 		AccessToken:    accessToken,
 		RefreshToken:   refreshToken,
-		AccessExpires:  accessTokenExpired,
+		AccessExpires:  accessTokenExpired.Add(-accessExpiryMargin(tokenSettings.AccessTokenTTL)),
 		RefreshExpires: refreshTokenExpired,
 		UID:            u.ID,
 	}, nil
+}
+
+// accessExpiryMargin returns the margin for a token lifetime: a tenth of it for short ones.
+func accessExpiryMargin(ttl time.Duration) time.Duration {
+	return min(ttl/10, maxAccessExpiryMargin)
 }
 
 // hashUserState returns a hash string for user state for critical fields, it is used

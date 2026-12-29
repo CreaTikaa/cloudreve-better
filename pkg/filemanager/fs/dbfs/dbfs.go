@@ -270,7 +270,9 @@ func (f *DBFS) CreateEntity(ctx context.Context, file fs.File, policy *ent.Stora
 		}
 
 		// File is stale during edit if the latest entity is not the same as the one specified by uploader.
-		if e := file.PrimaryEntity(); e == nil || e.ID() != entityId {
+		// A file that never had any content has nothing to lose: Cloudreve Desktop creates files empty,
+		// then uploads them with the version of an older file it knew under the same name.
+		if e := file.PrimaryEntity(); e == nil || (e.ID() != 0 && e.ID() != entityId) {
 			return nil, fs.ErrStaleVersion
 		}
 	}

@@ -100,6 +100,11 @@ A star on your own files and folders (right click → **Add to favorites**), a *
 
 When a page ended exactly on the last subfolder, upstream's next page skipped the first files of the folder (`inventory/file_utils.go`).
 
+### Fixes for Cloudreve Desktop
+
+- Access tokens are announced to expire 5 minutes before they do (a tenth of short lifetimes). Cloudreve Desktop refreshes by the PC's clock and asks to re-authorize when a request arrives with an expired token, so a clock a few seconds slow caused a prompt every hour. See `maxAccessExpiryMargin` in `pkg/auth/jwt.go`.
+- A file that never had content accepts an upload whatever version the client says it replaces, instead of "File is updated during your edit" (`CreateEntity` in `pkg/filemanager/fs/dbfs/dbfs.go`). Files with content are checked as before.
+
 ### Live refresh
 
 An open folder (yours or a share's) shows what others add, rename, move or delete, about 5 seconds later, for logged-in users. It waits while a video, dialog or menu is open, and offers a button instead when several pages of a big folder are loaded. Tag changes don't trigger it.
@@ -171,7 +176,7 @@ Go tests (from the repo root; the server embeds the frontend, so an empty placeh
 ```sh
 [ -f application/statics/assets.zip ] || : > application/statics/assets.zip
 docker run --rm -e GOFLAGS=-buildvcs=false -v "$PWD":/src -w /src golang:1.26 \
-  go test ./inventory/... ./middleware/... ./pkg/filemanager/eventhub/... ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/... ./pkg/filemanager/workflows/... ./service/share/...
+  go test ./inventory/... ./middleware/... ./pkg/auth/ ./pkg/filemanager/eventhub/... ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/... ./pkg/filemanager/workflows/... ./service/share/...
 ```
 
 End-to-end tests of a built image, on a throwaway instance with Redis that is removed afterwards (needs Docker, curl and Python 3):
