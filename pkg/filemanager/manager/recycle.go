@@ -420,7 +420,7 @@ func collectTrashBin(ctx context.Context, files []fs.File, dep dependency.Dep, l
 		fm := NewFileManager(dep, user).(*manager)
 		if err := fm.Delete(ctx, lo.Map(expiredFiles, func(file fs.File, index int) *fs.URI {
 			return file.Uri(false)
-		}), fs.WithSkipSoftDelete(true)); err != nil {
+		}), fs.WithSkipSoftDelete(true), fs.WithConfirmStarred(true)); err != nil {
 			l.Error("Failed to delete files for user %d: %s", uid, err)
 		}
 		fm.Recycle()

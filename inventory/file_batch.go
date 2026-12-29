@@ -89,7 +89,7 @@ func (f *fileClient) batchedChildFileCursor(ctx context.Context, args *ListFileP
 		last := files[pageSize-1]
 		startWithFile := !args.MixedType && !args.FolderOnly && last.Type == int(types.FileTypeFile)
 		var err error
-		next, err = getFileNextPageToken(f.hasher, last, args, startWithFile)
+		next, err = f.getFileNextPageToken(ctx, last, args, startWithFile)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to generate next page token: %w", err)
 		}

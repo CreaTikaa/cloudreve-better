@@ -1,0 +1,620 @@
+diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
+index 796fa97..291ea9d 100644
+--- a/public/locales/en-US/application.json
++++ b/public/locales/en-US/application.json
+@@ -117,6 +117,7 @@
+     "connect": "Connect & Mount",
+     "taskQueue": "Background Tasks",
+     "setting": "Settings",
++    "favorites": "Favorites",
+     "videos": "Videos",
+     "photos": "Photos",
+     "music": "Music",
+@@ -340,6 +341,9 @@
+     "share": "Share",
+     "rename": "Rename",
+     "organize": "Organize",
++    "favorite": "Favorite",
++    "addToFavorites": "Add to favorites",
++    "removeFromFavorites": "Remove from favorites",
+     "pin": "Pin to sidebar",
+     "pinAlias": "Display name",
+     "optional": "Optional",
+@@ -370,7 +374,8 @@
+       "oldestModified": "Oldest modified",
+       "newestModified": "Newest modified",
+       "smallest": "Smallest",
+-      "largest": "Largest"
++      "largest": "Largest",
++      "favoritesFirst": "Favorites first"
+     },
+     "shareCreateBy": "Created by {{nick}}",
+     "name": "Name",
+@@ -556,6 +561,10 @@
+     "deleteOneDescriptionHard": "Are you sure to permanently delete <0>{{name}}</0>?",
+     "trashOfShareOwner": "Deleted items go to the trash bin of the owner of this share. You can undo it right after; later, only the owner can restore them.",
+     "movedToTrash": "{{num}} item(s) moved to trash.",
++    "deleteAnyway": "Delete anyway",
++    "deleteFavorite": "“{{name}}” is one of your favorites. Delete it anyway?",
++    "deleteFolderWithFavorites": "“{{name}}” contains {{num}} of your favorites: {{names}}. Delete it anyway?",
++    "deleteWithFavorites": "This deletes {{num}} of your favorites: {{names}}. Delete anyway?",
+     "undo": "Undo",
+     "undone": "Undone.",
+     "trashRetention": "Files in the trash bin will be deleted after <0>{{num}}</0>.",
+diff --git a/public/locales/en-US/common.json b/public/locales/en-US/common.json
+index 74a4d03..8895381 100644
+--- a/public/locales/en-US/common.json
++++ b/public/locales/en-US/common.json
+@@ -96,6 +96,8 @@
+     "40081": "Operation not fully succeeded.",
+     "40082": "Only file owner can perform this action.",
+     "49003": "This can't be undone anymore.",
++    "49001": "Deleting favorites has to be confirmed. Do it from the web page.",
++    "49002": "The owner of these files protected at least one of them: nothing was deleted.",
+     "40080": "Incorrect email or password.",
+     "50001": "Database operation failed. ({{message}})",
+     "50002": "Failed to sign the URL or request. ({{message}})",
+diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
+index 2451bfb..228889b 100644
+--- a/public/locales/fr-FR/application.json
++++ b/public/locales/fr-FR/application.json
+@@ -120,6 +120,7 @@
+     "connect": "Connecter et monter",
+     "taskQueue": "Tâches en arrière-plan",
+     "setting": "Paramètres",
++    "favorites": "Favoris",
+     "videos": "Vidéos",
+     "photos": "Photos",
+     "music": "Musique",
+@@ -377,6 +378,9 @@
+     "share": "Partager",
+     "rename": "Renommer",
+     "organize": "Organiser",
++    "favorite": "Favori",
++    "addToFavorites": "Ajouter aux favoris",
++    "removeFromFavorites": "Retirer des favoris",
+     "pin": "Épingler à la barre latérale",
+     "pinAlias": "Nom d'affichage",
+     "optional": "Optionnel",
+@@ -404,7 +408,8 @@
+       "oldestModified": "Plus ancien modifié",
+       "newestModified": "Plus récent modifié",
+       "smallest": "Plus petit",
+-      "largest": "Plus grand"
++      "largest": "Plus grand",
++      "favoritesFirst": "Favoris d'abord"
+     },
+     "shareCreateBy": "Créé par {{nick}}",
+     "name": "Nom",
+@@ -609,6 +614,10 @@
+     "deleteOneDescriptionHard": "Êtes-vous sûr de vouloir supprimer définitivement <0>{{name}}</0> ?",
+     "trashOfShareOwner": "Les éléments supprimés vont dans la corbeille du propriétaire de ce partage. Vous pouvez annuler juste après ; ensuite, seul le propriétaire peut les restaurer.",
+     "movedToTrash": "{{num}} élément(s) déplacé(s) dans la corbeille.",
++    "deleteAnyway": "Supprimer quand même",
++    "deleteFavorite": "« {{name}} » fait partie de vos favoris. Supprimer quand même ?",
++    "deleteFolderWithFavorites": "« {{name}} » contient {{num}} de vos favoris : {{names}}. Supprimer quand même ?",
++    "deleteWithFavorites": "Cela supprime {{num}} de vos favoris : {{names}}. Supprimer quand même ?",
+     "undo": "Annuler",
+     "undone": "Action annulée.",
+     "trashRetention": "Les fichiers dans la corbeille seront supprimés après <0>{{num}}</0>.",
+diff --git a/public/locales/fr-FR/common.json b/public/locales/fr-FR/common.json
+index 5dc30ba..2f90ee1 100644
+--- a/public/locales/fr-FR/common.json
++++ b/public/locales/fr-FR/common.json
+@@ -96,6 +96,8 @@
+     "40081": "Opération pas entièrement réussie.",
+     "40082": "Seul le propriétaire du fichier peut effectuer cette action.",
+     "49003": "Cette action ne peut plus être annulée.",
++    "49001": "La suppression d'un favori doit être confirmée. Faites-la depuis la page web.",
++    "49002": "Le propriétaire a protégé au moins un de ces fichiers : rien n'a été supprimé.",
+     "40080": "E-mail ou mot de passe incorrect.",
+     "50001": "Échec de l'opération de base de données. ({{message}})",
+     "50002": "Échec de la signature de l'URL ou de la requête. ({{message}})",
+diff --git a/src/api/api.ts b/src/api/api.ts
+index 99ae6c8..566d0c7 100644
+--- a/src/api/api.ts
++++ b/src/api/api.ts
+@@ -347,6 +347,8 @@ export function sendDeleteFiles(req: DeleteFileService): ThunkResponse<DeleteFil
+         {
+           ...defaultOpts,
+           skipBatchError: req.uris.length == 1,
++          // The user is asked to confirm instead
++          bypassSnackbar: (e) => e instanceof AppError && e.code == Code.StarredConfirm,
+         },
+       ),
+     );
+diff --git a/src/api/explorer.ts b/src/api/explorer.ts
+index 8f7c74f..8af918f 100644
+--- a/src/api/explorer.ts
++++ b/src/api/explorer.ts
+@@ -171,6 +171,7 @@ export const Metadata = {
+   upload_session_id: "sys:upload_session_id",
+   icon_color: "customize:icon_color",
+   emoji: "customize:emoji",
++  starred: "customize:starred",
+   live_photo: "customize:live_photo",
+   tag_prefix: "tag:",
+   thumbDisabled: "thumb:disabled",
+@@ -241,6 +242,14 @@ export interface DeleteFileService {
+   uris: string[];
+   unlink?: boolean;
+   skip_soft_delete?: boolean;
++  confirm_starred?: boolean;
++}
++
++// Details of a deletion refused because of favourites
++export interface StarredErrorDetail {
++  uris: string[];
++  names?: string[];
++  count?: number;
+ }
+ 
+ export interface DeleteFileResponse {
+diff --git a/src/api/request.ts b/src/api/request.ts
+index 9eb7862..e0e8721 100644
+--- a/src/api/request.ts
++++ b/src/api/request.ts
+@@ -139,6 +139,7 @@ export const Code = {
+   StaleVersion: 40076,
+   BatchOperationNotFullyCompleted: 40081,
+   DomainNotLicensed: 40087,
++  StarredConfirm: 49001,
+   AnonymouseAccessDenied: 40088,
+   CodeLoginRequired: 401,
+   PermissionDenied: 403,
+diff --git a/src/component/Dialogs/Confirmation.tsx b/src/component/Dialogs/Confirmation.tsx
+index 9953e6f..0b9bd1f 100644
+--- a/src/component/Dialogs/Confirmation.tsx
++++ b/src/component/Dialogs/Confirmation.tsx
+@@ -12,6 +12,7 @@ const Confirmation = () => {
+ 
+   const open = useAppSelector((state) => state.globalState.confirmDialogOpen);
+   const message = useAppSelector((state) => state.globalState.confirmDialogMessage);
++  const okText = useAppSelector((state) => state.globalState.confirmDialogOkText);
+   const promiseId = useAppSelector((state) => state.globalState.confirmPromiseId);
+ 
+   const onClose = useCallback(() => {
+@@ -33,6 +34,7 @@ const Confirmation = () => {
+       title={t("common:areYouSure")}
+       showActions
+       showCancel
++      okText={okText}
+       onAccept={onAccept}
+       dialogProps={{
+         open: open ?? false,
+diff --git a/src/component/FileManager/ContextMenu/ContextMenu.tsx b/src/component/FileManager/ContextMenu/ContextMenu.tsx
+index d7e74c9..d37817a 100644
+--- a/src/component/FileManager/ContextMenu/ContextMenu.tsx
++++ b/src/component/FileManager/ContextMenu/ContextMenu.tsx
+@@ -19,6 +19,7 @@ import {
+   openSidebar,
+   renameFile,
+   restoreFile,
++  starFiles,
+ } from "../../../redux/thunks/file.ts";
+ import { refreshFileList, uploadClicked, uploadFromClipboard } from "../../../redux/thunks/filemanager.ts";
+ import { openViewers } from "../../../redux/thunks/viewer.ts";
+@@ -43,7 +44,10 @@ import LinkOutlined from "../../Icons/LinkOutlined.tsx";
+ import Open from "../../Icons/Open.tsx";
+ import RenameOutlined from "../../Icons/RenameOutlined.tsx";
+ import ShareOutlined from "../../Icons/ShareOutlined.tsx";
++import Star from "../../Icons/Star.tsx";
++import StarFilled from "../../Icons/StarFilled.tsx";
+ import Tag from "../../Icons/Tag.tsx";
++import { isStarred } from "../Explorer/StarBadge.tsx";
+ import Upload from "../../Icons/Upload.tsx";
+ import WrenchSettings from "../../Icons/WrenchSettings.tsx";
+ import { SelectType } from "../../Uploader/core";
+@@ -107,6 +111,7 @@ const ContextMenu = ({ fmIndex = 0 }: ContextMenuProps) => {
+     dispatch(closeContextMenu({ index: fmIndex, value: undefined }));
+   }, [dispatch]);
+ 
++  const allStarred = targets.length > 0 && targets.every(isStarred);
+   const showOpenWithCascading = displayOpt.showOpenWithCascading && displayOpt.showOpenWithCascading();
+   const showOpenWith = displayOpt.showOpenWith && displayOpt.showOpenWith();
+   let part1 =
+@@ -127,7 +132,11 @@ const ContextMenu = ({ fmIndex = 0 }: ContextMenuProps) => {
+     displayOpt.showCopy ||
+     displayOpt.showDirectLink;
+   let part3 =
+-    displayOpt.showTags || displayOpt.showOrganize || displayOpt.showMore || displayOpt.showNewFileFromTemplate;
++    displayOpt.showStar ||
++    displayOpt.showTags ||
++    displayOpt.showOrganize ||
++    displayOpt.showMore ||
++    displayOpt.showNewFileFromTemplate;
+   let part4 = displayOpt.showInfo || displayOpt.showGoToParent || displayOpt.showGoToSharedLink;
+   let part5 = displayOpt.showRestore || displayOpt.showDelete || displayOpt.showRefresh;
+   const showDivider1 = part1 && part2;
+@@ -284,6 +293,14 @@ const ContextMenu = ({ fmIndex = 0 }: ContextMenuProps) => {
+ 
+   const part3Elements = part3 ? (
+     <>
++      {displayOpt.showStar && (
++        <SquareMenuItem onClick={() => dispatch(starFiles(fmIndex, targets, !allStarred))}>
++          <ListItemIcon>{allStarred ? <StarFilled fontSize="small" /> : <Star fontSize="small" />}</ListItemIcon>
++          <ListItemText>
++            {t(allStarred ? "application:fileManager.removeFromFavorites" : "application:fileManager.addToFavorites")}
++          </ListItemText>
++        </SquareMenuItem>
++      )}
+       {displayOpt.showTags && (
+         <CascadingSubmenu popupId={"tags"} title={t("application:fileManager.tags")} icon={<Tag fontSize="small" />}>
+           <TagMenuItems displayOpt={displayOpt} targets={targets} />
+diff --git a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
+index 56379d1..d5bf8f5 100644
+--- a/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
++++ b/src/component/FileManager/ContextMenu/useActionDisplayOpt.ts
+@@ -70,6 +70,7 @@ export interface DisplayOption {
+ 
+   showMove?: boolean;
+   showTags?: boolean;
++  showStar?: boolean;
+   showChangeFolderColor?: boolean;
+   showChangeIcon?: boolean;
+   showCustomProps?: boolean;
+@@ -236,6 +237,13 @@ export const getActionOpt = (
+       display.orCapability &&
+       display.orCapability.enabled(NavigatorCapability.update_metadata)) ||
+     (targets.length > 0 && targets.every(canTagInShare));
++  // Favourites are for the user's own files
++  display.showStar =
++    targets.length > 0 &&
++    display.allUpdatable &&
++    !display.hasTrashFile &&
++    parentUrl.fs() == Filesystem.my &&
++    !!display.andCapability?.enabled(NavigatorCapability.update_metadata);
+   display.showChangeFolderColor =
+     display.hasUpdatable &&
+     !display.hasFile &&
+diff --git a/src/component/FileManager/Explorer/GalleryView/GalleryImage.tsx b/src/component/FileManager/Explorer/GalleryView/GalleryImage.tsx
+index 7a87a4f..acc4719 100644
+--- a/src/component/FileManager/Explorer/GalleryView/GalleryImage.tsx
++++ b/src/component/FileManager/Explorer/GalleryView/GalleryImage.tsx
+@@ -9,6 +9,7 @@ import { navigateReconcile } from "../../../../redux/thunks/filemanager.ts";
+ import CheckUnchecked from "../../../Icons/CheckUnchecked.tsx";
+ import { FileBlockProps } from "../Explorer.tsx";
+ import FileIcon from "../FileIcon.tsx";
++import StarBadge from "../StarBadge.tsx";
+ import {
+   LargeIconContainer,
+   ThumbBox,
+@@ -173,6 +174,18 @@ const GalleryImage = memo((props: FileBlockProps) => {
+           </Fade>
+         )}
+       </TransitionGroup>
++      {!isLoadingIndicator && (
++        <StarBadge
++          file={file}
++          sx={{
++            position: "absolute",
++            right: 6,
++            bottom: 6,
++            fontSize: 20,
++            filter: "drop-shadow(0 0 2px rgba(0,0,0,0.8))",
++          }}
++        />
++      )}
+       <Fade in={!isLoadingIndicator && (hovered || !!isSelected)}>
+         <ImageListItemBar
+           sx={{
+diff --git a/src/component/FileManager/Explorer/GridView/GridFile.tsx b/src/component/FileManager/Explorer/GridView/GridFile.tsx
+index 7e14ec6..24e3236 100644
+--- a/src/component/FileManager/Explorer/GridView/GridFile.tsx
++++ b/src/component/FileManager/Explorer/GridView/GridFile.tsx
+@@ -33,6 +33,7 @@ import { FileManagerIndex } from "../../FileManager.tsx";
+ import { FmIndexContext } from "../../FmIndexContext.tsx";
+ import { getFileTags } from "../../Sidebar/Tags.tsx";
+ import { FileBlockProps } from "../Explorer.tsx";
++import StarBadge from "../StarBadge.tsx";
+ import UploadingTag from "../UploadingTag.tsx";
+ import { useInlineRename } from "../useInlineRename.ts";
+ 
+@@ -416,6 +417,7 @@ const GridFile = memo((props: FileBlockProps) => {
+                 </FileNameText>
+               </Tooltip>
+             )}
++            {!isEditing && !isLoadingIndicator && <StarBadge file={file} sx={{ mr: 1.5, alignSelf: "center" }} />}
+             {!isEditing && !uploading && fileTag && fileTag.length > 0 && (
+               <FileTagSummary sx={{ p: "14px 12px 14px 0", maxWidth: "50%" }} tags={fileTag} />
+             )}
+diff --git a/src/component/FileManager/Explorer/ListView/Cell.tsx b/src/component/FileManager/Explorer/ListView/Cell.tsx
+index 8636bf5..5bcb158 100644
+--- a/src/component/FileManager/Explorer/ListView/Cell.tsx
++++ b/src/component/FileManager/Explorer/ListView/Cell.tsx
+@@ -55,6 +55,7 @@ import {
+ import { MediaMetaElements } from "../../Sidebar/MediaMetaCard.tsx";
+ import FileTagSummary from "../FileTagSummary.tsx";
+ import { ThumbLoadingPlaceholder, ThumbPopoverImg } from "../GridView/GridFile.tsx";
++import StarBadge from "../StarBadge.tsx";
+ import UploadingTag from "../UploadingTag.tsx";
+ import { useInlineRename } from "../useInlineRename.ts";
+ 
+@@ -261,6 +262,7 @@ const FileNameCell = memo((props: CellProps) => {
+           >
+             <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
+               <Box sx={{ minWidth: 0, overflow: "hidden" }}>{nameNode}</Box>
++              {!isEditing && <StarBadge file={file} />}
+               {!isEditing && !uploading && fileTag && fileTag.length > 0 && (
+                 <FileTagSummary sx={{ maxWidth: "50%" }} tags={fileTag} />
+               )}
+@@ -313,6 +315,7 @@ const FileNameCell = memo((props: CellProps) => {
+         </Box>
+ 
+         {nameNode}
++        {!isEditing && <StarBadge file={file} />}
+         {!isEditing && !uploading && fileTag && fileTag.length > 0 && (
+           <FileTagSummary sx={{ maxWidth: "50%" }} tags={fileTag} />
+         )}
+diff --git a/src/component/FileManager/Explorer/StarBadge.tsx b/src/component/FileManager/Explorer/StarBadge.tsx
+new file mode 100644
+index 0000000..e016d53
+--- /dev/null
++++ b/src/component/FileManager/Explorer/StarBadge.tsx
+@@ -0,0 +1,22 @@
++import { SvgIconProps, Tooltip } from "@mui/material";
++import { useTranslation } from "react-i18next";
++import { FileResponse, Metadata } from "../../../api/explorer.ts";
++import StarFilled from "../../Icons/StarFilled.tsx";
++
++export const isStarred = (file: FileResponse) => file.metadata?.[Metadata.starred] !== undefined;
++
++// Shown next to the name of the user's favourites
++const StarBadge = ({ file, sx, ...rest }: { file: FileResponse } & SvgIconProps) => {
++  const { t } = useTranslation();
++  if (!isStarred(file)) {
++    return null;
++  }
++
++  return (
++    <Tooltip title={t("application:fileManager.favorite")}>
++      <StarFilled data-testid="starred" sx={{ fontSize: 16, flexShrink: 0, color: "warning.main", ...sx }} {...rest} />
++    </Tooltip>
++  );
++};
++
++export default StarBadge;
+diff --git a/src/component/FileManager/TopBar/BreadcrumbButton.tsx b/src/component/FileManager/TopBar/BreadcrumbButton.tsx
+index fe82649..881c3df 100644
+--- a/src/component/FileManager/TopBar/BreadcrumbButton.tsx
++++ b/src/component/FileManager/TopBar/BreadcrumbButton.tsx
+@@ -26,6 +26,8 @@ import MusicNote1 from "../../Icons/MusicNote1.tsx";
+ import MusicNote1Outlined from "../../Icons/MusicNote1Outlined.tsx";
+ import PeopleTeam from "../../Icons/PeopleTeam.tsx";
+ import PeopleTeamOutlined from "../../Icons/PeopleTeamOutlined.tsx";
++import Star from "../../Icons/Star.tsx";
++import StarFilled from "../../Icons/StarFilled.tsx";
+ import Video from "../../Icons/Video.tsx";
+ import VideoOutlined from "../../Icons/VideoOutlined.tsx";
+ import { useFileDrag } from "../Dnd/DndWrappedFile.tsx";
+@@ -120,6 +122,8 @@ export const useBreadcrumbButtons = ({
+                   return t("navbar.music");
+                 case UriSearchCategory.document:
+                   return t("navbar.documents");
++                case UriSearchCategory.starred:
++                  return t("navbar.favorites");
+               }
+             }
+           }
+@@ -172,6 +176,8 @@ export const useBreadcrumbButtons = ({
+                   return { Icons: [MusicNote1, MusicNote1Outlined] };
+                 case UriSearchCategory.document:
+                   return { Icons: [DocumentText, DocumentTextOutlined] };
++                case UriSearchCategory.starred:
++                  return { Icons: [StarFilled, Star] };
+               }
+             }
+           }
+diff --git a/src/component/FileManager/TopBar/SortMethodMenu.tsx b/src/component/FileManager/TopBar/SortMethodMenu.tsx
+index 9fa3951..66cd1e6 100644
+--- a/src/component/FileManager/TopBar/SortMethodMenu.tsx
++++ b/src/component/FileManager/TopBar/SortMethodMenu.tsx
+@@ -57,6 +57,12 @@ const supportOption: {
+     order_by: "created_at",
+     order_direction: "desc",
+   },
++  // Has no reverse
++  starred_desc: {
++    label: "application:fileManager.sortMethods.favoritesFirst",
++    order_by: "starred",
++    order_direction: "desc",
++  },
+   _asc: {
+     label: "application:fileManager.sortMethods.oldestUploaded",
+     order_by: "created_at",
+diff --git a/src/component/FileManager/TreeView/TreeNavigation.tsx b/src/component/FileManager/TreeView/TreeNavigation.tsx
+index b57fbe2..9908cb6 100644
+--- a/src/component/FileManager/TreeView/TreeNavigation.tsx
++++ b/src/component/FileManager/TreeView/TreeNavigation.tsx
+@@ -93,6 +93,12 @@ const TreeNavigation = React.memo(
+                     />
+                     {index == FileManagerIndex.main && (
+                       <>
++                        <TreeFiles
++                          flatten
++                          level={0}
++                          path={"cloudreve://my/?category=starred"}
++                          key={"cloudreve://my/?category=starred"}
++                        />
+                         <TreeFiles
+                           flatten
+                           level={0}
+diff --git a/src/component/Icons/Star.tsx b/src/component/Icons/Star.tsx
+new file mode 100644
+index 0000000..4f25efb
+--- /dev/null
++++ b/src/component/Icons/Star.tsx
+@@ -0,0 +1,9 @@
++import { SvgIcon, SvgIconProps } from "@mui/material";
++
++export default function Star(props: SvgIconProps) {
++  return (
++    <SvgIcon {...props}>
++      <path d="M10.788 3.103c.495-1.004 1.926-1.004 2.421 0l2.358 4.777l5.273.766c1.107.161 1.549 1.522.748 2.303l-3.816 3.72l.901 5.25c.19 1.103-.968 1.944-1.959 1.424l-4.716-2.48l-4.715 2.48c-.99.52-2.148-.32-1.96-1.424l.901-5.25l-3.815-3.72c-.801-.78-.359-2.142.748-2.303L8.43 7.88zm1.21.936L9.74 8.615a1.35 1.35 0 0 1-1.016.738l-5.05.734l3.654 3.562c.318.31.463.757.388 1.195l-.862 5.03l4.516-2.375a1.35 1.35 0 0 1 1.257 0l4.516 2.374l-.862-5.029a1.35 1.35 0 0 1 .388-1.195l3.654-3.562l-5.05-.734a1.35 1.35 0 0 1-1.016-.738z" />
++    </SvgIcon>
++  );
++}
+diff --git a/src/redux/globalStateSlice.ts b/src/redux/globalStateSlice.ts
+index e6bad3d..fca9034 100644
+--- a/src/redux/globalStateSlice.ts
++++ b/src/redux/globalStateSlice.ts
+@@ -121,6 +121,7 @@ export interface GlobalStateSlice {
+   // Confirmation dialog
+   confirmDialogOpen?: boolean;
+   confirmDialogMessage?: string;
++  confirmDialogOkText?: string;
+   confirmPromiseId?: string;
+ 
+   // Pin file dialog
+@@ -685,11 +686,13 @@ export const globalStateSlice = createSlice({
+       action: PayloadAction<{
+         open: boolean;
+         message?: string;
++        okText?: string;
+         promiseId?: string;
+       }>,
+     ) => {
+       state.confirmDialogOpen = action.payload.open;
+       state.confirmDialogMessage = action.payload.message;
++      state.confirmDialogOkText = action.payload.okText;
+       state.confirmPromiseId = action.payload.promiseId;
+     },
+     closeConfirmDialog: (state) => {
+diff --git a/src/redux/thunks/dialog.ts b/src/redux/thunks/dialog.ts
+index e880c40..ab22368 100644
+--- a/src/redux/thunks/dialog.ts
++++ b/src/redux/thunks/dialog.ts
+@@ -166,7 +166,7 @@ export function openLockConflictDialog(error: Response<ConflictDetail[]>): AppTh
+   };
+ }
+ 
+-export function confirmOperation(message: string): AppThunk<Promise<void>> {
++export function confirmOperation(message: string, okText?: string): AppThunk<Promise<void>> {
+   return (dispatch) => {
+     const id = promiseId();
+     return new Promise<void>((resolve, reject) => {
+@@ -175,6 +175,7 @@ export function confirmOperation(message: string): AppThunk<Promise<void>> {
+         setConfirmDialog({
+           open: true,
+           message: message,
++          okText,
+           promiseId: id,
+         }),
+       );
+diff --git a/src/redux/thunks/file.ts b/src/redux/thunks/file.ts
+index 3d1c1e9..c5497f5 100644
+--- a/src/redux/thunks/file.ts
++++ b/src/redux/thunks/file.ts
+@@ -26,9 +26,10 @@ import {
+   Metadata,
+   MetadataPatch,
+   NewFileTemplate,
++  StarredErrorDetail,
+   Viewer,
+ } from "../../api/explorer.ts";
+-import { AppError, Response } from "../../api/request.ts";
++import { AppError, Code, Response } from "../../api/request.ts";
+ import { DefaultCloseAction, UndoAction, ViewDstAction } from "../../component/Common/Snackbar/snackbar.tsx";
+ import { canShowInfo, getActionOpt } from "../../component/FileManager/ContextMenu/useActionDisplayOpt.ts";
+ import { DeleteOption } from "../../component/FileManager/Dialogs/DeleteConfirmation.tsx";
+@@ -511,14 +512,36 @@ export function deleteFile(index: number, files: FileResponse[]): AppThunk<Promi
+ 
+     let deleted = files;
+     let undo: string | undefined;
+-    try {
+-      const res = await dispatch(
++    const sendDelete = (confirmStarred?: boolean) =>
++      dispatch(
+         sendDeleteFiles({
+           uris: files.map((f) => f.path),
+           unlink: opt.unlink,
+           skip_soft_delete: opt.skip_soft_delete,
++          confirm_starred: confirmStarred,
+         }),
+       );
++    try {
++      let res;
++      try {
++        res = await sendDelete();
++      } catch (e) {
++        if (!(e instanceof AppError && e.code == Code.StarredConfirm)) {
++          throw e;
++        }
++
++        // Nothing was deleted: there are favourites, ask once more
++        dispatch(setFileDeleteModal({ index, value: [false, files, undefined, true] }));
++        try {
++          await dispatch(
++            confirmOperation(starredWarning(files, e.response.data), i18next.t("application:modals.deleteAnyway")),
++          );
++        } catch (e) {
++          // user canceled
++          return;
++        }
++        res = await longRunningTaskWithSnackbar(sendDelete(true), "application:modals.processingDeletion");
++      }
+       undo = res?.undo;
+     } catch (e) {
+       dispatch(setFileDeleteModal({ index, value: [false, files, undefined, true] }));
+@@ -553,6 +576,26 @@ export function deleteFile(index: number, files: FileResponse[]): AppThunk<Promi
+   };
+ }
+ 
++function starredWarning(files: FileResponse[], detail?: StarredErrorDetail): string {
++  const names = detail?.names ?? [];
++  const count = detail?.count ?? names.length;
++  if (files.length == 1 && files[0].metadata?.[Metadata.starred] !== undefined && count <= 1) {
++    return i18next.t("application:modals.deleteFavorite", {
++      name: files[0].name,
++      interpolation: { escapeValue: false },
++    });
++  }
++  return i18next.t(
++    files.length == 1 ? "application:modals.deleteFolderWithFavorites" : "application:modals.deleteWithFavorites",
++    {
++      name: files[0].name,
++      num: count,
++      names: names.join(", ") + (count > names.length ? "…" : ""),
++      interpolation: { escapeValue: false },
++    },
++  );
++}
++
+ const undoDurationMs = 10 * 1000;
+ 
+ function undoOperation(undo: () => Promise<any>): AppThunk {
+@@ -877,6 +920,22 @@ export function patchFileMetadata(index: number, files: FileResponse[], patches:
+   };
+ }
+ 
++export function starFiles(index: number, files: FileResponse[], starred: boolean): AppThunk<Promise<void>> {
++  return async (dispatch, getState) => {
++    dispatch(closeContextMenu({ index, value: undefined }));
++    try {
++      await dispatch(patchFileMetadata(index, files, [{ key: Metadata.starred, value: "", remove: !starred }]));
++    } catch (e) {
++      // Already shown to the user
++      return;
++    }
++
++    if (getState().fileManager[index].sortBy == "starred") {
++      dispatch(refreshFileList(index));
++    }
++  };
++}
++
+ export function patchCustomProp(
+   index: number,
+   file: FileResponse,
+diff --git a/src/util/uri.ts b/src/util/uri.ts
+index f7c6f17..f9c10ff 100644
+--- a/src/util/uri.ts
++++ b/src/util/uri.ts
+@@ -34,6 +34,7 @@ export const UriSearchCategory = {
+   video: "video",
+   audio: "audio",
+   document: "document",
++  starred: "starred",
+ };
+ 
+ export interface SearchParam {

@@ -799,7 +799,7 @@ func purposeStatusCodeFromError(err error) int {
 		switch appErr.Code {
 		case serializer.CodeNotFound, serializer.CodeParentNotExist, serializer.CodeEntityNotExist:
 			return http.StatusNotFound
-		case serializer.CodeNoPermissionErr:
+		case serializer.CodeNoPermissionErr, serializer.CodeStarredConfirm, serializer.CodeStarredProtected:
 			return http.StatusForbidden
 		case serializer.CodeLockConflict:
 			return http.StatusLocked

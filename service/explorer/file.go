@@ -529,6 +529,7 @@ type (
 		Uris           []string `json:"uris" binding:"required,min=1"`
 		UnlinkOnly     bool     `json:"unlink"`
 		SkipSoftDelete bool     `json:"skip_soft_delete"`
+		ConfirmStarred bool     `json:"confirm_starred"`
 	}
 )
 
@@ -536,7 +537,8 @@ func (s *DeleteFileService) GetUris() []string {
 	return s.Uris
 }
 
-func (s *DeleteFileService) Delete(c *gin.Context) error {
+// Delete deletes the files. The result is only set for those moved to a trash bin.
+func (s *DeleteFileService) Delete(c *gin.Context) (*DeleteFileResponse, error) {
 	dep := dependency.FromContext(c)
 	user := inventory.UserFromContext(c)
 	m := manager.NewFileManager(dep, user)
@@ -544,19 +546,28 @@ func (s *DeleteFileService) Delete(c *gin.Context) error {
 
 	uris, err := fs.NewUriFromStrings(s.Uris...)
 	if err != nil {
-		return serializer.NewError(serializer.CodeParamErr, "unknown uri", err)
+		return nil, serializer.NewError(serializer.CodeParamErr, "unknown uri", err)
 	}
 
 	if s.UnlinkOnly && !user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionAdvanceDelete)) {
-		return serializer.NewError(serializer.CodeNoPermissionErr, "advance delete permission is required", nil)
+		return nil, serializer.NewError(serializer.CodeNoPermissionErr, "advance delete permission is required", nil)
 	}
 
 	// Delete file
-	if err = m.Delete(c, uris, fs.WithUnlinkOnly(s.UnlinkOnly), fs.WithSkipSoftDelete(s.SkipSoftDelete)); err != nil {
-		return fmt.Errorf("failed to delete file: %w", err)
+	var trashed []fs.TrashedFile
+	if err = m.Delete(c, uris,
+		fs.WithUnlinkOnly(s.UnlinkOnly),
+		fs.WithSkipSoftDelete(s.SkipSoftDelete),
+		fs.WithConfirmStarred(s.ConfirmStarred),
+		fs.WithOnTrashed(func(files []fs.TrashedFile) { trashed = files }),
+	); err != nil {
+		return nil, fmt.Errorf("failed to delete file: %w", err)
 	}
 
-	return nil
+	if len(trashed) == 0 {
+		return nil, nil
+	}
+	return &DeleteFileResponse{Undo: rememberDeletion(c, user, trashed)}, nil
 }
 
 func (s *DeleteFileService) Restore(c *gin.Context) error {

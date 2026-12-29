@@ -16,6 +16,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/boolset"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs/dbfs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/queue"
@@ -449,6 +450,10 @@ func BuildFileResponse(ctx context.Context, u *ent.User, f fs.File, hasher hashi
 		FolderSummary: f.FolderSummary(),
 		ExtendedInfo:  BuildExtendedInfo(ctx, u, f, hasher),
 		PrimaryEntity: hashid.EncodeEntityID(hasher, f.PrimaryEntityID()),
+	}
+	if _, ok := res.Metadata[dbfs.MetadataStarred]; ok && !res.Owned {
+		// Favourites are private
+		res.Metadata = lo.OmitByKeys(res.Metadata, []string{dbfs.MetadataStarred})
 	}
 	return res
 }

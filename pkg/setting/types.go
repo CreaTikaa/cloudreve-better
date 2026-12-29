@@ -189,6 +189,8 @@ const (
 	CategoryVideo    = SearchCategory("video")
 	CategoryAudio    = SearchCategory("audio")
 	CategoryDocument = SearchCategory("document")
+	// The user's favourites. Unlike the others, not a query set by the administrator.
+	CategoryStarred = SearchCategory("starred")
 )
 
 type AppSetting struct {

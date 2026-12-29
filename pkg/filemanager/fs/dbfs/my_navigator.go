@@ -137,7 +137,7 @@ func (n *myNavigator) Capabilities(isSearching bool) *fs.NavigatorProps {
 	res := &fs.NavigatorProps{
 		Capability:            myNavigatorCapability,
 		OrderDirectionOptions: fullOrderDirectionOption,
-		OrderByOptions:        fullOrderByOption,
+		OrderByOptions:        myOrderByOption,
 		MaxPageSize:           n.config.MaxPageSize,
 	}
 	if isSearching {

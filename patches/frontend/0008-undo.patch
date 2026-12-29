@@ -1,0 +1,288 @@
+diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
+index 384d1a2..796fa97 100644
+--- a/public/locales/en-US/application.json
++++ b/public/locales/en-US/application.json
+@@ -554,7 +554,10 @@
+     "deleteOneDescription": "Are you sure to move <0>{{name}}</0> to trash bin?",
+     "deleteMultipleDescription": "Are you sure to move those {{num}} objects to trash bin?",
+     "deleteOneDescriptionHard": "Are you sure to permanently delete <0>{{name}}</0>?",
+-    "trashOfShareOwner": "Deleted items go to the trash bin of the owner of this share. Only the owner can restore them.",
++    "trashOfShareOwner": "Deleted items go to the trash bin of the owner of this share. You can undo it right after; later, only the owner can restore them.",
++    "movedToTrash": "{{num}} item(s) moved to trash.",
++    "undo": "Undo",
++    "undone": "Undone.",
+     "trashRetention": "Files in the trash bin will be deleted after <0>{{num}}</0>.",
+     "deleteMultipleDescriptionHard": "Are you sure to permanently delete those {{num}} objects?",
+     "newRemoteDownloadTitle": "New remote download task",
+diff --git a/public/locales/en-US/common.json b/public/locales/en-US/common.json
+index 3d12da6..74a4d03 100644
+--- a/public/locales/en-US/common.json
++++ b/public/locales/en-US/common.json
+@@ -95,6 +95,7 @@
+     "40079": "Max walked files limit exceeded, try to narrow down the scope of the operation.",
+     "40081": "Operation not fully succeeded.",
+     "40082": "Only file owner can perform this action.",
++    "49003": "This can't be undone anymore.",
+     "40080": "Incorrect email or password.",
+     "50001": "Database operation failed. ({{message}})",
+     "50002": "Failed to sign the URL or request. ({{message}})",
+diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
+index 82d247e..2451bfb 100644
+--- a/public/locales/fr-FR/application.json
++++ b/public/locales/fr-FR/application.json
+@@ -607,7 +607,10 @@
+     "deleteOneDescription": "Êtes-vous sûr de vouloir déplacer <0>{{name}}</0> vers la corbeille ?",
+     "deleteMultipleDescription": "Êtes-vous sûr de vouloir déplacer ces {{num}} objets vers la corbeille ?",
+     "deleteOneDescriptionHard": "Êtes-vous sûr de vouloir supprimer définitivement <0>{{name}}</0> ?",
+-    "trashOfShareOwner": "Les éléments supprimés vont dans la corbeille du propriétaire de ce partage. Lui seul peut les restaurer.",
++    "trashOfShareOwner": "Les éléments supprimés vont dans la corbeille du propriétaire de ce partage. Vous pouvez annuler juste après ; ensuite, seul le propriétaire peut les restaurer.",
++    "movedToTrash": "{{num}} élément(s) déplacé(s) dans la corbeille.",
++    "undo": "Annuler",
++    "undone": "Action annulée.",
+     "trashRetention": "Les fichiers dans la corbeille seront supprimés après <0>{{num}}</0>.",
+     "deleteMultipleDescriptionHard": "Êtes-vous sûr de vouloir supprimer définitivement ces {{num}} objets ?",
+     "newRemoteDownloadTitle": "Nouvelle tâche de téléchargement distant",
+diff --git a/public/locales/fr-FR/common.json b/public/locales/fr-FR/common.json
+index 1f5faac..5dc30ba 100644
+--- a/public/locales/fr-FR/common.json
++++ b/public/locales/fr-FR/common.json
+@@ -95,6 +95,7 @@
+     "40079": "Limite maximale de fichiers parcourus dépassée, essayez de réduire la portée de l'opération.",
+     "40081": "Opération pas entièrement réussie.",
+     "40082": "Seul le propriétaire du fichier peut effectuer cette action.",
++    "49003": "Cette action ne peut plus être annulée.",
+     "40080": "E-mail ou mot de passe incorrect.",
+     "50001": "Échec de l'opération de base de données. ({{message}})",
+     "50002": "Échec de la signature de l'URL ou de la requête. ({{message}})",
+diff --git a/src/api/api.ts b/src/api/api.ts
+index 0fb83ec..99ae6c8 100644
+--- a/src/api/api.ts
++++ b/src/api/api.ts
+@@ -48,6 +48,7 @@ import {
+   ArchiveListFilesService,
+   CreateFileService,
+   CreateViewerSessionService,
++  DeleteFileResponse,
+   DeleteFileService,
+   DeleteUploadSessionService,
+   DirectLink,
+@@ -334,7 +335,7 @@ export function getUserCapacity(): ThunkResponse<Capacity> {
+   };
+ }
+ 
+-export function sendDeleteFiles(req: DeleteFileService): ThunkResponse {
++export function sendDeleteFiles(req: DeleteFileService): ThunkResponse<DeleteFileResponse | undefined> {
+   return async (dispatch, _getState) => {
+     return await dispatch(
+       send(
+@@ -456,6 +457,23 @@ export function sendMoveFile(req: MoveFileService): ThunkResponse<void> {
+   };
+ }
+ 
++export function sendUndoDelete(undo: string): ThunkResponse<void> {
++  return async (dispatch, _getState) => {
++    return await dispatch(
++      send(
++        "/file/undo",
++        {
++          data: { undo },
++          method: "POST",
++        },
++        {
++          ...defaultOpts,
++        },
++      ),
++    );
++  };
++}
++
+ export function sendRestoreFile(req: DeleteFileService): ThunkResponse<void> {
+   return async (dispatch, _getState) => {
+     return await dispatch(
+diff --git a/src/api/explorer.ts b/src/api/explorer.ts
+index b9b3b22..8f7c74f 100644
+--- a/src/api/explorer.ts
++++ b/src/api/explorer.ts
+@@ -243,6 +243,11 @@ export interface DeleteFileService {
+   skip_soft_delete?: boolean;
+ }
+ 
++export interface DeleteFileResponse {
++  // Code to undo the deletion, for a few minutes
++  undo?: string;
++}
++
+ export interface LockApplication {
+   type: string;
+   inner_xml?: string;
+diff --git a/src/component/Common/Snackbar/snackbar.tsx b/src/component/Common/Snackbar/snackbar.tsx
+index 0d40c2f..e446726 100644
+--- a/src/component/Common/Snackbar/snackbar.tsx
++++ b/src/component/Common/Snackbar/snackbar.tsx
+@@ -94,6 +94,43 @@ export const ViewDstAction = (dst: string) => (snackbarId: SnackbarKey | undefin
+   );
+ };
+ 
++// Undo what was just done, with an optional link to where the files went
++export const UndoAction = (undo: () => void, dst?: string) => (snackbarId: SnackbarKey | undefined) => {
++  const { t } = useTranslation();
++  const dispatch = useAppDispatch();
++
++  const Close = DefaultCloseAction(snackbarId);
++
++  return (
++    <>
++      <Button
++        onClick={() => {
++          closeSnackbar(snackbarId);
++          undo();
++        }}
++        color="inherit"
++        size="small"
++        data-testid="undo"
++      >
++        {t("application:modals.undo")}
++      </Button>
++      {dst && (
++        <Button
++          onClick={() => {
++            dispatch(navigateToPath(FileManagerIndex.main, dst));
++            closeSnackbar(snackbarId);
++          }}
++          color="inherit"
++          size="small"
++        >
++          {t("application:modals.view")}
++        </Button>
++      )}
++      {Close}
++    </>
++  );
++};
++
+ const BatchDownloadToolbar = ({ downloadId }: { downloadId: string }) => {
+   const { t } = useTranslation("application");
+   const dispatch = useAppDispatch();
+diff --git a/src/redux/thunks/file.ts b/src/redux/thunks/file.ts
+index e7865b4..3d1c1e9 100644
+--- a/src/redux/thunks/file.ts
++++ b/src/redux/thunks/file.ts
+@@ -13,6 +13,7 @@ import {
+   sendMoveFile,
+   sendRenameFile,
+   sendRestoreFile,
++  sendUndoDelete,
+   sendUnlockFiles,
+   setCurrentVersion,
+ } from "../../api/api.ts";
+@@ -28,7 +29,7 @@ import {
+   Viewer,
+ } from "../../api/explorer.ts";
+ import { AppError, Response } from "../../api/request.ts";
+-import { DefaultCloseAction, ViewDstAction } from "../../component/Common/Snackbar/snackbar.tsx";
++import { DefaultCloseAction, UndoAction, ViewDstAction } from "../../component/Common/Snackbar/snackbar.tsx";
+ import { canShowInfo, getActionOpt } from "../../component/FileManager/ContextMenu/useActionDisplayOpt.ts";
+ import { DeleteOption } from "../../component/FileManager/Dialogs/DeleteConfirmation.tsx";
+ import { PathSelectionVariantOptions } from "../../component/FileManager/Dialogs/PathSelection.tsx";
+@@ -509,14 +510,16 @@ export function deleteFile(index: number, files: FileResponse[]): AppThunk<Promi
+     dispatch(setFileDeleteModalLoading({ index, value: true }));
+ 
+     let deleted = files;
++    let undo: string | undefined;
+     try {
+-      await dispatch(
++      const res = await dispatch(
+         sendDeleteFiles({
+           uris: files.map((f) => f.path),
+           unlink: opt.unlink,
+           skip_soft_delete: opt.skip_soft_delete,
+         }),
+       );
++      undo = res?.undo;
+     } catch (e) {
+       dispatch(setFileDeleteModal({ index, value: [false, files, undefined, true] }));
+       const partialSuccess = e instanceof AppError && e.aggregatedError;
+@@ -537,6 +540,64 @@ export function deleteFile(index: number, files: FileResponse[]): AppThunk<Promi
+     await dispatch(processFileListDiff(FileManagerIndex.selector, deleted, false));
+ 
+     dispatch(updateUserCapacity(index));
++
++    if (undo) {
++      const code = undo;
++      enqueueSnackbar({
++        message: i18next.t("application:modals.movedToTrash", { num: deleted.length }),
++        variant: "success",
++        autoHideDuration: undoDurationMs,
++        action: UndoAction(() => dispatch(undoOperation(() => dispatch(sendUndoDelete(code))))),
++      });
++    }
++  };
++}
++
++const undoDurationMs = 10 * 1000;
++
++function undoOperation(undo: () => Promise<any>): AppThunk {
++  return async (dispatch, _getState) => {
++    let success = true;
++    try {
++      await longRunningTaskWithSnackbar(undo(), "application:modals.processingRestoring");
++    } catch (e) {
++      // Already shown to the user
++      success = false;
++    }
++
++    // Some of the files may be back even if others are not
++    dispatch(refreshFileList(FileManagerIndex.main));
++    if (success) {
++      enqueueSnackbar({
++        message: i18next.t("application:modals.undone"),
++        variant: "success",
++        action: DefaultCloseAction,
++      });
++    }
++  };
++}
++
++// undoMove moves files back from dst to the folders they came from
++function undoMove(src: FileResponse[], dst: string): AppThunk<Promise<void>> {
++  return async (dispatch, _getState) => {
++    const moved: { [parent: string]: string[] } = {};
++    src.forEach((f) => {
++      const parent = new CrUri(f.path).parent().toString();
++      moved[parent] = [...(moved[parent] ?? []), new CrUri(dst).pure_uri().join(f.name).toString()];
++    });
++
++    let error: any = undefined;
++    for (const parent of Object.keys(moved)) {
++      try {
++        await dispatch(sendMoveFile({ uris: moved[parent], dst: parent }));
++        dispatch(removeTreeCache({ index: FileManagerIndex.main, value: moved[parent] }));
++      } catch (e) {
++        error = e;
++      }
++    }
++    if (error) {
++      throw error;
++    }
+   };
+ }
+ 
+@@ -682,12 +743,17 @@ export function moveFiles(index: number, src: FileResponse[], dst: string, isCop
+     }
+ 
+     if (success) {
++      // Files taken out of the trash bin got their name and place back: nothing to return to
++      const canUndo = !isCopy && !src.some((f) => f.metadata?.[Metadata.restore_uri]);
+       enqueueSnackbar({
+         message: i18next.t(isCopy ? "application:modals.copySuccess" : "application:modals.moveSuccess", {
+           num: src.length,
+         }),
+         variant: "success",
+-        action: ViewDstAction(dst),
++        autoHideDuration: canUndo ? undoDurationMs : undefined,
++        action: canUndo
++          ? UndoAction(() => dispatch(undoOperation(() => dispatch(undoMove(src, dst)))), dst)
++          : ViewDstAction(dst),
+       });
+     }
+   };

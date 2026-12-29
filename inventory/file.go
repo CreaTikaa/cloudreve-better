@@ -211,7 +211,11 @@ type FileClient interface {
 	// QueryMetadata load metadata of a given file
 	QueryMetadata(ctx context.Context, root *ent.File) error
 	// SoftDelete soft-deletes a file, also renaming it to a random name
-	SoftDelete(ctx context.Context, file *ent.File) error
+	// Returns that name.
+	SoftDelete(ctx context.Context, file *ent.File) (string, error)
+	// StarredUnder returns, for each of the given items, the owner's starred files and folders
+	// that are the item itself or somewhere inside it. Items without any are left out.
+	StarredUnder(ctx context.Context, ownerID int, ids []int) (map[int][]*ent.File, error)
 	// SetPrimaryEntity sets primary entity of a file
 	SetPrimaryEntity(ctx context.Context, file *ent.File, entity *ent.Entity) error
 	// UnlinkEntity unlinks an entity from a file
@@ -415,18 +419,18 @@ func (f *fileClient) GetByHashID(ctx context.Context, hashID string) (*ent.File,
 	return withFileEagerLoading(ctx, f.client.File.Query().Where(file.ID(id))).First(ctx)
 }
 
-func (f *fileClient) SoftDelete(ctx context.Context, file *ent.File) error {
-	newName := uuid.Must(uuid.NewV4())
+func (f *fileClient) SoftDelete(ctx context.Context, file *ent.File) (string, error) {
+	newName := uuid.Must(uuid.NewV4()).String()
 	// Rename file to random UUID and make it stale
 	_, err := f.client.File.UpdateOne(file).
-		SetName(newName.String()).
+		SetName(newName).
 		ClearParent().
 		Save(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to soft delete file %d: %w", file.ID, err)
+		return "", fmt.Errorf("failed to soft delete file %d: %w", file.ID, err)
 	}
 
-	return err
+	return newName, nil
 }
 
 func (f *fileClient) RemoveEntitiesByID(ctx context.Context, ids ...int) (map[int]int64, error) {

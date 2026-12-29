@@ -586,5 +586,141 @@ if args.media:
     check("once the share is deleted, its preview is gone", fetch(img)[0] == 404 and fetch(film)[0] == 404)
 check("a preview of an unknown share says so", "Invalid Link" in fetch("/s/zzzzzz", BOT)[2].decode())
 
+# ---------------------------------------------------------------- undo a deletion
+def undo(code, token):
+    return req("POST", "/file/undo", {"undo": code}, token)["code"]
+
+
+U = f"{MY}/Undo"
+for p in ["Undo", "Undo/Sub", "Undo/Sub/In"]:
+    req("POST", "/file/create", {"uri": f"{MY}/{p}", "type": "folder"}, owner)
+for p in ["a.txt", "b.txt", "c.txt", "Sub/d.txt", "Sub/In/e.txt"]:
+    upload(f"{U}/{p}", owner, p.encode(), policy)
+uid, US = share(U, owner, allow_upload=True, allow_manage=True)
+
+r = delete([f"{U}/a.txt", f"{U}/Sub"], owner)
+code = (r.get("data") or {}).get("undo")
+check("deleting gives a code to undo it", r["code"] == 0 and code and names(U, owner) == ["b.txt", "c.txt"], r)
+check("somebody else can't use the code", undo(code, friend) == 49003 and undo(code, None) == 401)
+check("undo puts files and folders back", undo(code, owner) == 0 and names(U, owner) == ["Sub", "a.txt", "b.txt", "c.txt"]
+      and names(f"{U}/Sub/In", owner) == ["e.txt"])
+check("restored items have no trash marks", not [k for k in file_info(f"{U}/a.txt", owner).get("metadata") or {} if k.startswith("sys:")])
+check("a code works only once", undo(code, owner) == 49003 and undo(str(uuid.uuid4()), owner) == 49003 and undo("x", owner) != 0)
+r = delete([f"{U}/c.txt"], owner, skip_soft_delete=True)
+check("a permanent deletion can't be undone", r["code"] == 0 and not r.get("data"), r)
+
+code = delete([f"{US}/a.txt", f"{US}/Sub/d.txt"], friend)["data"]["undo"]
+check("the code doesn't tell where files went", "trash" not in json.dumps(code) and len(code) == 36, code)
+check("the owner can't use a friend's code", undo(code, owner) == 49003)
+check("a friend can undo what they deleted in a share", undo(code, friend) == 0 and "a.txt" in names(U, owner)
+      and names(f"{U}/Sub", owner) == ["In", "d.txt"])
+code = delete([f"{US}/a.txt"], friend)["data"]["undo"]
+upload(f"{U}/a.txt", owner, b"new one", policy)
+check("undo never replaces a newer file", undo(code, friend) != 0 and file_info(f"{U}/a.txt", owner)["size"] == 7)
+check("what couldn't be restored stays in the trash", any(p.endswith("/Undo/a.txt") for p in trash(owner)))
+code = delete([f"{US}/b.txt"], friend)["data"]["undo"]
+req("POST", f"/share/{uid}", {"uri": U, "allow_upload": True}, owner)
+check("no undo once the share doesn't allow deleting anymore", undo(code, friend) != 0 and "b.txt" not in names(U, owner))
+req("POST", f"/share/{uid}", {"uri": U, "allow_upload": True, "allow_manage": True}, owner)
+upload(f"{U}/z.txt", owner, b"z", policy)
+code = delete([f"{US}/z.txt"], friend)["data"]["undo"]
+req("DELETE", f"/share/{uid}", token=owner)
+check("no undo once the share is gone", undo(code, friend) != 0 and "z.txt" not in names(U, owner))
+upload(f"{U}/y.txt", owner, b"y", policy)
+code = delete([f"{U}/y.txt"], owner)["data"]["undo"]
+req("POST", "/file/restore", {"uris": [next(v for k, v in trash(owner).items() if k.endswith("/Undo/y.txt"))]}, owner)
+check("nothing to undo once restored by hand", undo(code, owner) != 0 and "y.txt" in names(U, owner))
+
+# ---------------------------------------------------------------- favourites
+STAR = "customize:starred"
+
+
+def star(uri, token, on=True):
+    return req("PATCH", "/file/metadata", {"uris": [uri], "patches": [{"key": STAR, "value": "", "remove": not on}]}, token)["code"]
+
+
+def listing(uri, token, **q):
+    return req("GET", "/file?" + urllib.parse.urlencode({"uri": uri, "page": 0, **q}), token=token)["data"]
+
+
+V = f"{MY}/Fav"
+for p in ["Fav", "Fav/A", "Fav/A/B", "Fav/Plain"]:
+    req("POST", "/file/create", {"uri": f"{MY}/{p}", "type": "folder"}, owner)
+for p in ["1.txt", "2.txt", "3.txt", "4.txt", "5.txt", "A/B/deep.txt", "A/other.txt", "Plain/p.txt"]:
+    upload(f"{V}/{p}", owner, p.encode(), policy)
+vsid, VS = share(V, owner, allow_upload=True, allow_manage=True, allow_tags=True, share_view=True)
+date = file_info(f"{V}/3.txt", owner)["updated_at"]
+check("the owner stars files and folders", [star(f"{V}/{p}", owner) for p in ("3.txt", "5.txt", "A/B/deep.txt")] == [0] * 3
+      and STAR in file_info(f"{V}/3.txt", owner)["metadata"])
+check("a star doesn't change the modified date", file_info(f"{V}/3.txt", owner)["updated_at"] == date)
+check("a friend can't star, unstar or see stars", star(f"{VS}/1.txt", friend) != 0 and star(f"{VS}/3.txt", friend, False) != 0
+      and STAR not in json.dumps(listing(VS, friend)) and STAR not in json.dumps(req("GET", "/file/info?" + urllib.parse.urlencode({"uri": f"{VS}/3.txt"}), token=friend)))
+fav = [f["name"] for f in listing(f"{MY}?category=starred", owner)["files"]]
+check("the favourites page lists them all, whatever the folder", sorted(fav) == ["3.txt", "5.txt", "deep.txt"], fav)
+check("everybody has their own favourites", listing(f"{MY}?category=starred", friend)["files"] == [])
+found = [listing(f"{VS}?" + q, friend)["files"] for q in ("category=starred", "meta_customize%3Astarred=", "exact_meta_customize%3Astarred=")]
+check("favourites can't be searched through a share", found == [[], [], []], found)
+
+want = ["A", "Plain", "3.txt", "5.txt", "1.txt", "2.txt", "4.txt"]
+full = listing(V, owner, order_by="starred", order_direction="desc")
+got = [f["name"] for f in full["files"]]
+check("favourites first, then by name, folders before files", got == want and "starred" in full["props"]["order_by_options"], got)
+paged, token = [], ""
+for _ in range(9):
+    d = listing(V, owner, order_by="starred", order_direction="desc", page_size=2, next_page_token=token)
+    paged += [f["name"] for f in d["files"]]
+    token = d["pagination"].get("next_token") or d["pagination"].get("next_page_token") or ""
+    if not token:
+        break
+check("same order page by page", paged == want, paged)
+req("PATCH", "/file/view", {"uri": V, "view": {"page_size": 50, "order": "starred", "order_direction": "desc", "view": "grid"}}, owner)
+for q in ({"order_by": "starred", "order_direction": "desc"}, {}):
+    d = listing(VS, friend, **q)
+    got = [f["name"] for f in d["files"] if f["type"] == 0]
+    check("the order doesn't tell friends" + ("" if q else ", even with the owner's view"),
+          got in (["1.txt", "2.txt", "3.txt", "4.txt", "5.txt"], ["5.txt", "4.txt", "3.txt", "2.txt", "1.txt"])
+          and "starred" not in json.dumps(d["props"]) and (d.get("view") or {}).get("order") != "starred", (got, d.get("view")))
+
+r = delete([f"{V}/1.txt", f"{V}/3.txt"], owner)
+check("deleting a favourite asks first, and deletes nothing", r["code"] == 49001 and r["data"]["names"] == ["3.txt"] and r["data"]["count"] == 1
+      and {"1.txt", "3.txt"} <= set(names(V, owner)), r)
+r = delete([f"{V}/A"], owner)
+check("so does a folder with one inside", r["code"] == 49001 and r["data"]["names"] == ["deep.txt"] and "A" in names(V, owner), r)
+r = delete([f"{V}/3.txt"], owner, skip_soft_delete=True)
+check("so does a permanent deletion", r["code"] == 49001 and "3.txt" in names(V, owner), r)
+r = delete([f"{V}/4.txt"], owner)
+check("other files don't ask", r["code"] == 0, r)
+for target in ("3.txt", "A", "A/B"):
+    r = delete([f"{VS}/{target}", f"{VS}/2.txt"], friend, confirm_starred=True)
+    check(f"a friend can't delete {target}, even by insisting", r["code"] == 49002 and "names" not in r.get("data", {})
+          and "2.txt" in names(V, owner) and "deep.txt" in names(f"{V}/A/B", owner), r)
+check("a friend can delete the rest", delete([f"{VS}/Plain"], friend)["code"] == 0)
+check("a friend can still rename and move a favourite", rename(f"{VS}/5.txt", "five.txt", friend)["code"] == 0
+      and move([f"{VS}/five.txt"], f"{VS}/A", friend)["code"] == 0 and STAR in file_info(f"{V}/A/five.txt", owner)["metadata"])
+r = delete([f"{V}/3.txt"], owner, confirm_starred=True)
+check("once confirmed, the favourite is deleted", r["code"] == 0 and "3.txt" not in names(V, owner), r)
+check("undo brings the star back too", undo(r["data"]["undo"], owner) == 0 and STAR in file_info(f"{V}/3.txt", owner)["metadata"])
+move([f"{V}/3.txt"], f"{V}/A", owner, copy=True)
+check("a copy isn't a favourite", STAR not in (file_info(f"{V}/A/3.txt", owner).get("metadata") or {}))
+
+acc = req("PUT", "/devices/dav", {"uri": V, "name": "e2e"}, owner)["data"]
+basic = {"Authorization": "Basic " + base64.b64encode(f"owner{run}@example.com:{acc['password']}".encode()).decode()}
+
+
+def dav(method, path, **headers):
+    r = urllib.request.Request(args.base.rstrip("/") + "/dav/" + path, method=method, headers={**basic, **headers})
+    try:
+        return urllib.request.urlopen(r, timeout=30).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+check("WebDAV can't delete a favourite", dav("DELETE", "3.txt") == 403 and dav("DELETE", "A") == 403 and "3.txt" in names(V, owner))
+check("nor replace it", dav("MOVE", "1.txt", Destination=args.base.rstrip("/") + "/dav/3.txt") == 403 and {"1.txt", "3.txt"} <= set(names(V, owner)))
+check("it still deletes other files", dav("DELETE", "1.txt") == 204)
+check("unstarred, it can be deleted without asking", star(f"{V}/3.txt", owner, False) == 0 and delete([f"{V}/3.txt"], owner)["code"] == 0)
+delete([f"{V}/A"], owner, confirm_starred=True)
+check("emptying the trash works with favourites in it", req("DELETE", "/file/trash", token=owner)["code"] == 0 and trash(owner) == {})
+
 print(f"{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

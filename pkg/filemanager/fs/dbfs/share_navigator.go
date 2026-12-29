@@ -255,6 +255,13 @@ func (n *shareNavigator) Children(ctx context.Context, parent *File, args *ListA
 		}, nil
 	}
 
+	if args.Search != nil && n.user.ID != n.owner.ID && slices.ContainsFunc(args.Search.Metadata, func(m inventory.MetadataFilter) bool {
+		return m.Key == MetadataStarred
+	}) {
+		// Only the owner knows about their favourites
+		return &ListResult{MixedType: true, Pagination: &inventory.PaginationResults{IsCursor: args.Page.UseCursorPagination}}, nil
+	}
+
 	return n.baseNavigator.children(ctx, parent, args)
 }
 

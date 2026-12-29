@@ -257,6 +257,16 @@ const (
 	CodeAnonymouseAccessDenied = 40088
 	// CodeInsufficientScope OAuth token scope insufficient
 	CodeInsufficientScope = 40089
+
+	// Codes of this fork start at 49000, to stay clear of upstream's.
+
+	// CodeStarredConfirm deleting favourites has to be confirmed
+	CodeStarredConfirm = 49001
+	// CodeStarredProtected somebody else's favourites can't be deleted
+	CodeStarredProtected = 49002
+	// CodeUndoExpired nothing left to undo
+	CodeUndoExpired = 49003
+
 	// CodeDBError 数据库操作失败
 	CodeDBError = 50001
 	// CodeEncryptError 加密失败
@@ -359,6 +369,11 @@ func ErrWithDetails(c context.Context, errCode int, msg string, err error) Respo
 			if errors.As(err, &lockConflict) {
 				res.Data = lockConflict
 			}
+		case CodeStarredConfirm, CodeStarredProtected:
+			var starred StarredError
+			if errors.As(err, &starred) {
+				res.Data = starred
+			}
 		case CodeBatchOperationNotFullyCompleted:
 			var errs *AggregateError
 			if errors.As(err, &errs) {
@@ -379,6 +394,20 @@ func ErrWithDetails(c context.Context, errCode int, msg string, err error) Respo
 // be retrieved from error if possible
 func Err(c context.Context, err error) Response {
 	return ErrWithDetails(c, CodeNotSet, "", err)
+}
+
+// StarredError tells which favourites prevent a deletion
+type StarredError struct {
+	// Paths of the items asked to be deleted that are, or contain, favourites
+	Uris []string `json:"uris"`
+	// Names of some of the favourites, only for their owner
+	Names []string `json:"names,omitempty"`
+	// Number of favourites, only for their owner
+	Count int `json:"count,omitempty"`
+}
+
+func (e StarredError) Error() string {
+	return "favourites: " + strings.Join(e.Uris, ", ")
 }
 
 // AggregateError is a special error type that contains multiple errors

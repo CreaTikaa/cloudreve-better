@@ -302,8 +302,24 @@ func MoveFile(c *gin.Context) {
 // Delete 删除文件或目录
 func Delete(c *gin.Context) {
 	service := ParametersFromContext[*explorer.DeleteFileService](c, explorer.DeleteFileParameterCtx{})
-	err := service.Delete(c)
+	res, err := service.Delete(c)
 	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+
+	if res == nil {
+		c.JSON(200, serializer.Response{})
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// UndoDelete puts back what the user just moved to a trash bin
+func UndoDelete(c *gin.Context) {
+	service := ParametersFromContext[*explorer.UndoDeleteService](c, explorer.UndoDeleteParameterCtx{})
+	if err := service.Restore(c); err != nil {
 		c.JSON(200, serializer.Err(c, err))
 		c.Abort()
 		return

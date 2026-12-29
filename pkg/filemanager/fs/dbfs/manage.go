@@ -251,9 +251,15 @@ func (f *DBFS) Rename(ctx context.Context, path *fs.URI, newName string) (fs.Fil
 	return newFile, diff, nil
 }
 
-func (f *DBFS) SoftDelete(ctx context.Context, path ...*fs.URI) error {
+func (f *DBFS) SoftDelete(ctx context.Context, path []*fs.URI, opts ...fs.Option) error {
+	o := newDbfsOption()
+	for _, opt := range opts {
+		o.apply(opt)
+	}
+
 	ae := serializer.NewAggregateError()
 	targets := make([]*File, 0, len(path))
+	targetUris := make([]*fs.URI, 0, len(path))
 	for _, p := range path {
 		// Get navigator
 		navigator, err := f.getNavigator(ctx, p, NavigatorCapabilitySoftDelete)
@@ -283,10 +289,14 @@ func (f *DBFS) SoftDelete(ctx context.Context, path ...*fs.URI) error {
 		}
 
 		targets = append(targets, target)
+		targetUris = append(targetUris, p)
 	}
 
 	if len(targets) == 0 {
 		return ae.Aggregate()
+	}
+	if err := f.checkStarred(ctx, targets, o.ConfirmStarred); err != nil {
+		return err
 	}
 	// Lock all targets
 	lockTargets := lo.Map(targets, func(value *File, key int) *LockByPath {
@@ -304,12 +314,15 @@ func (f *DBFS) SoftDelete(ctx context.Context, path ...*fs.URI) error {
 		return serializer.NewError(serializer.CodeDBError, "Failed to start transaction", err)
 	}
 
-	for _, target := range targets {
+	trashed := make([]fs.TrashedFile, 0, len(targets))
+	for i, target := range targets {
 		// Perform soft-delete
-		if err := fc.SoftDelete(ctx, target.Model); err != nil {
+		trashName, err := fc.SoftDelete(ctx, target.Model)
+		if err != nil {
 			_ = inventory.Rollback(tx)
 			return serializer.NewError(serializer.CodeDBError, "failed to soft-delete file", err)
 		}
+		trashed = append(trashed, fs.TrashedFile{Uri: targetUris[i], OwnerID: target.OwnerID(), TrashName: trashName})
 
 		// Save restore uri into metadata
 		if err := fc.UpsertMetadata(ctx, target.Model, map[string]string{
@@ -330,8 +343,64 @@ func (f *DBFS) SoftDelete(ctx context.Context, path ...*fs.URI) error {
 	}
 
 	f.emitFileDeleted(ctx, targets...)
+	if o.OnTrashed != nil {
+		o.OnTrashed(trashed)
+	}
 
 	return ae.Aggregate()
+}
+
+// How many favourites are named when asking to confirm a deletion
+const maxStarredNames = 5
+
+// checkStarred refuses to delete favourites, folders containing some included. Their owner may
+// do it after confirming, anybody else can't. Nothing is deleted if one of the targets is refused.
+func (f *DBFS) checkStarred(ctx context.Context, targets []*File, confirmed bool) error {
+	for ownerID, owned := range lo.GroupBy(targets, func(t *File) int { return t.OwnerID() }) {
+		isOwner := ownerID == f.user.ID
+		if isOwner && confirmed {
+			continue
+		}
+
+		found, err := f.fileClient.StarredUnder(ctx, ownerID, lo.Map(owned, func(t *File, _ int) int { return t.ID() }))
+		if err != nil {
+			return serializer.NewError(serializer.CodeDBError, "Failed to look for favourites", err)
+		}
+
+		res := serializer.StarredError{}
+		for _, target := range owned {
+			starred := found[target.ID()]
+			if len(starred) == 0 {
+				continue
+			}
+
+			res.Uris = append(res.Uris, target.Uri(false).String())
+			if !isOwner {
+				continue
+			}
+			res.Count += len(starred)
+			for _, s := range starred {
+				if len(res.Names) >= maxStarredNames {
+					break
+				}
+				name := s.Name
+				if s.ID == target.ID() {
+					name = target.DisplayName()
+				}
+				res.Names = append(res.Names, name)
+			}
+		}
+
+		if len(res.Uris) == 0 {
+			continue
+		}
+		if isOwner {
+			return fs.ErrStarredConfirm.WithError(res)
+		}
+		return fs.ErrStarredProtected.WithError(res)
+	}
+
+	return nil
 }
 
 func (f *DBFS) Delete(ctx context.Context, path []*fs.URI, opts ...fs.Option) ([]fs.Entity, *fs.IndexDiff, error) {
@@ -385,6 +454,11 @@ func (f *DBFS) Delete(ctx context.Context, path []*fs.URI, opts ...fs.Option) ([
 	targets := lo.Flatten(lo.Values(fileNavGroup))
 	if len(targets) == 0 {
 		return nil, nil, ae.Aggregate()
+	}
+	if !o.SysSkipSoftDelete {
+		if err := f.checkStarred(ctx, targets, o.ConfirmStarred); err != nil {
+			return nil, nil, err
+		}
 	}
 	// Lock all targets
 	lockTargets := lo.Map(targets, func(value *File, key int) *LockByPath {
@@ -1063,7 +1137,7 @@ func (f *DBFS) copyFiles(ctx context.Context, targets map[Navigator][]*File, des
 				Files: lo.Map(targets, func(item *File, index int) *ent.File {
 					return item.Model
 				}),
-				ExcludedMetadataKeys: []string{FullTextIndexKey},
+				ExcludedMetadataKeys: []string{FullTextIndexKey, MetadataStarred},
 				DstMap:               initialDstMap,
 			})
 			if err != nil {

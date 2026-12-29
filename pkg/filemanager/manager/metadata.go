@@ -110,6 +110,12 @@ var (
 		},
 		customizeMetadataSuffix: {
 			iconColorMetadataKey: validateColor(false),
+			dbfs.MetadataStarred: func(ctx context.Context, m *manager, patch *fs.MetadataPatch) error {
+				// Presence of this key is what matters. It says nothing about the content: the
+				// modified date stays.
+				patch.Value = ""
+				return nil
+			},
 			emojiIconMetadataKey: func(ctx context.Context, m *manager, patch *fs.MetadataPatch) error {
 				patch.UpdateModifiedAt = true
 

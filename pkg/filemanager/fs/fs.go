@@ -41,6 +41,8 @@ var (
 	ErrInsufficientCapacity = serializer.NewError(serializer.CodeInsufficientCapacity, "Insufficient capacity", nil)
 	ErrStaleVersion         = serializer.NewError(serializer.CodeStaleVersion, "File is updated during your edit", nil)
 	ErrOwnerOnly            = serializer.NewError(serializer.CodeOwnerOnly, "Only owner or administrator can perform this action", nil)
+	ErrStarredConfirm       = serializer.NewError(serializer.CodeStarredConfirm, "Deleting favourites has to be confirmed", nil)
+	ErrStarredProtected     = serializer.NewError(serializer.CodeStarredProtected, "The owner protected this item", nil)
 	ErrArchiveSrcSizeTooBig = ErrFileSizeTooBig.WithError(fmt.Errorf("total size of to-be compressed file exceed group limit (%w)", queue.CriticalErr))
 )
 
@@ -86,7 +88,7 @@ type (
 		// UpsertMetadata update or insert metadata of a file.
 		PatchMetadata(ctx context.Context, path []*URI, metas ...MetadataPatch) error
 		// SoftDelete moves given files to trash bin.
-		SoftDelete(ctx context.Context, path ...*URI) error
+		SoftDelete(ctx context.Context, path []*URI, opts ...Option) error
 		// Restore restores given files from trash bin to its original location.
 		Restore(ctx context.Context, path ...*URI) error
 		// VersionControl performs version control on given file.
@@ -303,6 +305,15 @@ type (
 		ClientSideEncrypted bool // Whether the file stream is already encrypted by client side.
 	}
 
+	// TrashedFile tells where a file went in its owner's trash bin.
+	TrashedFile struct {
+		// Uri it was deleted from, as given by the user
+		Uri     *URI
+		OwnerID int
+		// Name in the trash bin
+		TrashName string
+	}
+
 	// FsOption options for underlying file system.
 	FsOption struct {
 		Page               int // Page number when listing files.
@@ -321,6 +332,8 @@ type (
 		EntityTypeNil      bool
 		SkipSoftDelete     bool
 		SysSkipSoftDelete  bool
+		ConfirmStarred     bool
+		OnTrashed          func(files []TrashedFile)
 		Metadata           map[string]string
 		ArchiveCompression bool
 		ProgressFunc
@@ -509,6 +522,20 @@ func WithIsDownload(b bool) Option {
 func WithSysSkipSoftDelete(b bool) Option {
 	return OptionFunc(func(o *FsOption) {
 		o.SysSkipSoftDelete = b
+	})
+}
+
+// WithConfirmStarred sets whether the user confirmed that favourites may be deleted.
+func WithConfirmStarred(b bool) Option {
+	return OptionFunc(func(o *FsOption) {
+		o.ConfirmStarred = b
+	})
+}
+
+// WithOnTrashed sets a function called with the files moved to the trash bin.
+func WithOnTrashed(f func(files []TrashedFile)) Option {
+	return OptionFunc(func(o *FsOption) {
+		o.OnTrashed = f
 	})
 }
 

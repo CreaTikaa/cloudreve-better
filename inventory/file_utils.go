@@ -206,10 +206,6 @@ func (f *fileClient) cursorPagination(ctx context.Context, query *ent.FileQuery,
 		return nil, nil, err
 	}
 
-	nextStartWithFile := false
-	if pageToken != nil && pageToken.StartWithFile {
-		nextStartWithFile = true
-	}
 	if len(files) < pageSize+1 && len(queryPaged) > 1 && !args.MixedType && !args.FolderOnly {
 		queryPaged[1].Limit(pageSize + 1 - len(files))
 		filesContinue, err := queryPaged[1].
@@ -218,7 +214,6 @@ func (f *fileClient) cursorPagination(ctx context.Context, query *ent.FileQuery,
 			return nil, nil, err
 		}
 
-		nextStartWithFile = true
 		files = append(files, filesContinue...)
 	}
 
@@ -226,7 +221,10 @@ func (f *fileClient) cursorPagination(ctx context.Context, query *ent.FileQuery,
 	nextTokenStr := ""
 	if len(files) > pageSize {
 		lastItem := files[len(files)-2]
-		nextToken, err := getFileNextPageToken(f.hasher, lastItem, args, nextStartWithFile)
+		// When the page ends on the last folder, no file was listed yet: the next page starts
+		// with all of them, not with those sorted after that folder.
+		nextStartWithFile := !args.MixedType && !args.FolderOnly && lastItem.Type == int(types.FileTypeFile)
+		nextToken, err := f.getFileNextPageToken(ctx, lastItem, args, nextStartWithFile)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to generate next page token: %w", err)
 		}
@@ -376,6 +374,8 @@ func getFileOrderOption(args *ListFileParameters) []file.OrderOption {
 		return []file.OrderOption{file.ByCreatedAt(orderTerm), file.ByID(orderTerm)}
 	case file.FieldUpdatedAt:
 		return []file.OrderOption{file.ByUpdatedAt(orderTerm), file.ByID(orderTerm)}
+	case FileOrderStarred:
+		return []file.OrderOption{byStarred(), file.ByName(), file.ByID()}
 	default:
 		return []file.OrderOption{file.ByID(orderTerm)}
 	}
@@ -452,6 +452,7 @@ var fileCursorQuery = map[string]map[bool]func(token *PageToken) predicate.File{
 			)
 		},
 	},
+	FileOrderStarred: {true: starredCursor, false: starredCursor},
 	file.FieldID: {
 		true: func(token *PageToken) predicate.File {
 			return file.IDLT(token.ID)
@@ -499,7 +500,7 @@ func getFileCursorQuery(args *ListFileParameters, token *PageToken, query []*ent
 }
 
 // getFileNextPageToken returns the next page token for the given last file.
-func getFileNextPageToken(hasher hashid.Encoder, last *ent.File, args *ListFileParameters, nextStartWithFile bool) (string, error) {
+func (f *fileClient) getFileNextPageToken(ctx context.Context, last *ent.File, args *ListFileParameters, nextStartWithFile bool) (string, error) {
 	token := &PageToken{
 		ID:            last.ID,
 		StartWithFile: nextStartWithFile,
@@ -514,7 +515,16 @@ func getFileNextPageToken(hasher hashid.Encoder, last *ent.File, args *ListFileP
 		token.Int = int(last.Size)
 	case file.FieldUpdatedAt:
 		token.Time = &last.UpdatedAt
+	case FileOrderStarred:
+		token.String = last.Name
+		starred, err := f.client.File.Query().Where(file.ID(last.ID), isStarred()).Exist(ctx)
+		if err != nil {
+			return "", err
+		}
+		if starred {
+			token.Int = 1
+		}
 	}
 
-	return token.Encode(hasher, hashid.EncodeFileID)
+	return token.Encode(f.hasher, hashid.EncodeFileID)
 }

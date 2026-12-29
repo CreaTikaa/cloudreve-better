@@ -153,6 +153,11 @@ func (f *DBFS) List(ctx context.Context, path *fs.URI, opts ...fs.Option) (fs.Fi
 		orderBy = o.OrderBy
 	}
 
+	// Only their owner may know about favourites, and the order would tell. A shared view can ask for it too.
+	if _, ok := navigator.(*myNavigator); orderBy == inventory.FileOrderStarred && (!ok || parent == nil || parent.OwnerID() != f.user.ID) {
+		orderBy = "name"
+	}
+
 	// Validate pagination args
 	props := navigator.Capabilities(isSearching)
 	if pageSize > props.MaxPageSize {

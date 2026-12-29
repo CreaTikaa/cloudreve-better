@@ -106,7 +106,7 @@ jobs:
         # The server embeds the frontend, so an empty placeholder is needed to compile.
         run: |
           [ -f application/statics/assets.zip ] || : > application/statics/assets.zip
-          go test ./middleware/... ./pkg/filemanager/eventhub/... ./pkg/filemanager/fs/dbfs/... ./pkg/filemanager/manager/... ./service/explorer/... ./service/share/...
+          go test ./inventory/... ./middleware/... ./pkg/filemanager/eventhub/... ./pkg/filemanager/fs/dbfs/... ./pkg/filemanager/manager/... ./service/explorer/... ./service/share/...
 
       - uses: docker/setup-buildx-action@v3
         if: steps.need.outputs.build == 'true'

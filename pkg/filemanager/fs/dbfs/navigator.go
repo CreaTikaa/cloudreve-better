@@ -3,6 +3,7 @@ package dbfs
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +30,7 @@ var (
 	ErrLoginRequired           = serializer.NewError(serializer.CodeCheckLogin, "Login required", nil)
 
 	fullOrderByOption          = []string{"name", "size", "updated_at", "created_at"}
+	myOrderByOption            = append(slices.Clone(fullOrderByOption), inventory.FileOrderStarred)
 	searchLimitedOrderByOption = []string{"created_at"}
 	fullOrderDirectionOption   = []string{"asc", "desc"}
 )

@@ -212,7 +212,7 @@ func TestGetChildFilesBatchedCursorOrdering(t *testing.T) {
 	for i, root := range f.roots {
 		ids[i] = root.ID
 	}
-	for _, orderBy := range []string{file.FieldID, file.FieldName, file.FieldSize, file.FieldCreatedAt, file.FieldUpdatedAt} {
+	for _, orderBy := range []string{file.FieldID, file.FieldName, file.FieldSize, file.FieldCreatedAt, file.FieldUpdatedAt, FileOrderStarred} {
 		for _, direction := range []OrderDirection{OrderDirectionAsc, OrderDirectionDesc} {
 			t.Run(orderBy+"/"+string(direction), func(t *testing.T) {
 				f.driver.limit = 0

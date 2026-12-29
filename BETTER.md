@@ -68,6 +68,27 @@ The details panel shows **Uploaded by**, and in the trash bin **Deleted by**, fo
 
 Buttons and **Shift+N** / **Shift+P**, in the order shown in the folder. The player's settings have "Play next automatically" (on by default, remembered per browser). Frontend only: patch 0004.
 
+### Undo
+
+After a move to the trash bin or a move to another folder, the message has an **Undo** button for 10 seconds. It also works in shares, only for what the person just did.
+
+- A deletion returns a random code, valid once, for 10 minutes and for that account only (kept in the cache). `POST /api/v4/file/undo` restores what it stands for. Nothing about the owner's trash bin is given to a visitor, and the share's rights are checked again. See `service/explorer/undo.go`.
+- Undoing a move simply moves the files back. Nothing is ever overwritten. Permanent deletions can't be undone.
+- Frontend: patch 0008.
+
+### Favorites
+
+A star on your own files and folders (right click → **Add to favorites**), a **Favorites** page in the sidebar, and "Favorites first" in the sort menu (in "My files" only).
+
+- Deleting a favorite, or a folder with one anywhere inside, has to be confirmed a second time. The **server** enforces it: without `confirm_starred` it deletes nothing and answers with code 49001 and the names. WebDAV and the desktop client can't ask, so they are refused. Emptying the trash bin isn't affected.
+- Visitors of a share never see the stars, can't find them by searching or sorting, and can't delete favorites at all (code 49002).
+- Stored as the metadata `customize:starred`, without changing the modified date. Copies aren't favorites. See `inventory/starred.go` and `checkStarred()` in `pkg/filemanager/fs/dbfs/manage.go`. Frontend: patch 0009.
+- Older versions and the official image keep the stars but don't protect them, and send them to visitors' browsers.
+
+### Fix: files missing in folders loaded page by page
+
+When a page ended exactly on the last subfolder, upstream's next page skipped the first files of the folder (`inventory/file_utils.go`).
+
 ### Live refresh
 
 An open folder (yours or a share's) shows what others add, rename, move or delete, about 5 seconds later, for logged-in users. It waits while a video, dialog or menu is open, and offers a button instead when several pages of a big folder are loaded. Tag changes don't trigger it.
@@ -139,7 +160,7 @@ Go tests (from the repo root; the server embeds the frontend, so an empty placeh
 ```sh
 [ -f application/statics/assets.zip ] || : > application/statics/assets.zip
 docker run --rm -e GOFLAGS=-buildvcs=false -v "$PWD":/src -w /src golang:1.26 \
-  go test ./middleware/... ./pkg/filemanager/eventhub/... ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/... ./service/share/...
+  go test ./inventory/... ./middleware/... ./pkg/filemanager/eventhub/... ./pkg/filemanager/fs/dbfs/... ./service/explorer/... ./pkg/filemanager/manager/... ./service/share/...
 ```
 
 End-to-end tests of a built image, on a throwaway instance with Redis that is removed afterwards (needs Docker, curl and Python 3):
@@ -148,7 +169,7 @@ End-to-end tests of a built image, on a throwaway instance with Redis that is re
 better/run-e2e.sh cloudreve-better:4.20.0 4.20.0
 ```
 
-They sign up an owner, a friend and a third user, then check uploads, folders, renaming, moving, deleting (and the owner restoring), thumbnails and media info through a share, chosen users, tags, link previews, live refresh, and everything that must stay forbidden (overwrite, permanent delete, leaving the share, the shared folder itself, shares with the options off, single-file shares, anonymous visitors). Never point `better/e2e.py` at a real instance.
+They sign up an owner, a friend and a third user, then check uploads, folders, renaming, moving, deleting (and the owner restoring), thumbnails and media info through a share, chosen users, tags, link previews, live refresh, undo, favorites, and everything that must stay forbidden (overwrite, permanent delete, leaving the share, the shared folder itself, shares with the options off, single-file shares, anonymous visitors). Never point `better/e2e.py` at a real instance.
 
 ## Updating by hand
 

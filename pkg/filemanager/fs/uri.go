@@ -349,6 +349,8 @@ func SearchCategoryFromString(s string) setting.SearchCategory {
 		return setting.CategoryAudio
 	case "document":
 		return setting.CategoryDocument
+	case "starred":
+		return setting.CategoryStarred
 	default:
 		return setting.CategoryUnknown
 	}

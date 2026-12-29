@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/gob"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -76,7 +77,11 @@ func (m *manager) List(ctx context.Context, path *fs.URI, args *ListArgs) (fs.Fi
 				return nil, nil, fmt.Errorf("unknown category: %s", searchParams.Category)
 			}
 
-			path = path.SetQuery(m.settings.SearchCategoryQuery(ctx, category))
+			if category == setting.CategoryStarred {
+				path = path.SetQuery(url.Values{fs.QuerySearchMetadataPrefix + dbfs.MetadataStarred: {""}}.Encode())
+			} else {
+				path = path.SetQuery(m.settings.SearchCategoryQuery(ctx, category))
+			}
 			searchParams = path.SearchParameters()
 		}
 	}
@@ -153,8 +158,8 @@ func (m *manager) MoveOrCopy(ctx context.Context, src []*fs.URI, dst *fs.URI, is
 	return nil
 }
 
-func (m *manager) SoftDelete(ctx context.Context, path ...*fs.URI) error {
-	return m.fs.SoftDelete(ctx, path...)
+func (m *manager) SoftDelete(ctx context.Context, path []*fs.URI, opts ...fs.Option) error {
+	return m.fs.SoftDelete(ctx, path, opts...)
 }
 
 // EmptyTrash hard-deletes every top-level item in the current user's trash bin.
@@ -204,7 +209,7 @@ func (m *manager) Delete(ctx context.Context, path []*fs.URI, opts ...fs.Option)
 	}
 
 	if !o.SkipSoftDelete && !o.SysSkipSoftDelete {
-		return m.SoftDelete(ctx, path...)
+		return m.SoftDelete(ctx, path, opts...)
 	}
 
 	ftsEnabled := m.dep.SettingProvider().FTSEnabled(ctx)
@@ -234,6 +239,7 @@ func (m *manager) Delete(ctx context.Context, path []*fs.URI, opts ...fs.Option)
 	staleEntities, indexDiff, err := m.fs.Delete(ctx, path,
 		fs.WithUnlinkOnly(o.UnlinkOnly),
 		fs.WithSysSkipSoftDelete(o.SysSkipSoftDelete),
+		fs.WithConfirmStarred(o.ConfirmStarred),
 		dbfs.WithDeleteBatchCallback(onBatch),
 	)
 	if err != nil {

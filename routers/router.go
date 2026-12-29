@@ -696,6 +696,13 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.ValidateBatchFileCount(dep, explorer.DeleteFileParameterCtx{}),
 				controllers.Restore,
 			)
+			// Undo the deletion of files
+			file.POST("undo",
+				middleware.LoginRequired(),
+				middleware.RequiredScopes(types.ScopeFilesWrite),
+				controllers.FromJSON[explorer.UndoDeleteService](explorer.UndoDeleteParameterCtx{}),
+				controllers.UndoDelete,
+			)
 			// Patch metadata
 			file.PATCH("metadata",
 				middleware.RequiredScopes(types.ScopeFilesWrite),
