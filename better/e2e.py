@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end test of cloudreve-better's "Allow uploads" and "Allow moving and deleting" shares, against a real,
+"""End-to-end test of cloudreve-better's "Allow uploads" and "Allow Manage" shares, against a real,
 empty, throwaway instance. Standard library only.
 
     python3 better/e2e.py http://127.0.0.1:5299 [--media DIR]

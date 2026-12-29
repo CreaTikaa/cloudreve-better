@@ -25,9 +25,9 @@ How it works:
 
 An open page may keep showing the buttons after an option is turned off, but the server checks the share's current settings on every request.
 
-### "Allow moving and deleting" on shared folders
+### "Allow Manage" on shared folders
 
-A second checkbox, **Allow moving and deleting** (off by default, turns on "Allow uploads" too). The same logged-in users can then also:
+A second checkbox, **Allow Manage** (off by default, turns on "Allow uploads" too). The same logged-in users can then also:
 
 - move files and folders within the shared folder (menu or drag and drop),
 - delete files and folders inside it, including the owner's.
@@ -64,6 +64,10 @@ Good to know:
 - The official image leaves these two variables as plain text in the path: remove them from the policies before going back to it.
 
 How it works: `generateSavePath()` in `pkg/filemanager/fs/dbfs/dbfs.go`; variable list in the admin page: `patches/frontend/0002-owner-path-variables.patch`.
+
+### Translations refresh after an update
+
+Upstream keeps translations in the browser for 7 days without a version, so after an update new texts show up as raw keys (`modals.something`). Each build now carries its own ID and reloads them: `patches/frontend/0003-refresh-cached-translations.patch`.
 
 ## Automatic updates
 
