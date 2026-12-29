@@ -317,6 +317,7 @@ func (f *DBFS) SoftDelete(ctx context.Context, path ...*fs.URI) error {
 			MetadataExpectedCollectTime: strconv.FormatInt(
 				time.Now().Add(time.Duration(target.Owner().Edges.Group.Settings.TrashRetention)*time.Second).Unix(),
 				10),
+			MetadataDeletedBy: hashid.EncodeUserID(f.hasher, f.user.ID),
 		}, nil); err != nil {
 			_ = inventory.Rollback(tx)
 			return serializer.NewError(serializer.CodeDBError, "failed to update metadata", err)
@@ -1146,7 +1147,7 @@ func (f *DBFS) moveFiles(ctx context.Context, targets []*File, destination *File
 		}
 
 		// Remove trash bin metadata
-		if err := fc.RemoveMetadata(ctx, file.Model, MetadataRestoreUri, MetadataExpectedCollectTime); err != nil {
+		if err := fc.RemoveMetadata(ctx, file.Model, MetadataRestoreUri, MetadataExpectedCollectTime, MetadataDeletedBy); err != nil {
 			return storageDiff, nil, serializer.NewError(serializer.CodeDBError, "Failed to remove trash related metadata", err)
 		}
 	}

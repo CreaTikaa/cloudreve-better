@@ -1,0 +1,95 @@
+diff --git a/public/locales/en-US/application.json b/public/locales/en-US/application.json
+index 4d4102c..8f46fbb 100644
+--- a/public/locales/en-US/application.json
++++ b/public/locales/en-US/application.json
+@@ -276,6 +276,8 @@
+     "ownedSymbolic": "Owned (Symbolic link)",
+     "expires": "Expires",
+     "originalLocation": "Original location",
++    "uploadedBy": "Uploaded by",
++    "deletedBy": "Deleted by",
+     "descendant": "Descendant",
+     "folderChildren": "{{files}} file(s), {{folders}} folder(s)",
+     "moreThan": "More than {{text}}",
+diff --git a/public/locales/fr-FR/application.json b/public/locales/fr-FR/application.json
+index e949b46..3d51f5b 100644
+--- a/public/locales/fr-FR/application.json
++++ b/public/locales/fr-FR/application.json
+@@ -312,6 +312,8 @@
+     "ownedSymbolic": "Possédé (Lien symbolique)",
+     "expires": "Expire",
+     "originalLocation": "Emplacement d'origine",
++    "uploadedBy": "Envoyé par",
++    "deletedBy": "Supprimé par",
+     "myPermissions": "Mes autorisations",
+     "descendant": "Descendant",
+     "folderChildren": "{{files}} fichier(s), {{folders}} dossier(s)",
+diff --git a/src/api/explorer.ts b/src/api/explorer.ts
+index 786ef6a..b3940c9 100644
+--- a/src/api/explorer.ts
++++ b/src/api/explorer.ts
+@@ -173,6 +173,7 @@ export const Metadata = {
+   thumbDisabled: "thumb:disabled",
+   restore_uri: "sys:restore_uri",
+   expected_collect_time: "sys:expected_collect_time",
++  deleted_by: "sys:deleted_by",
+   full_text_index: "sys:fulltext_index",
+ 
+   // Exif
+diff --git a/src/component/FileManager/Sidebar/BasicInfo.tsx b/src/component/FileManager/Sidebar/BasicInfo.tsx
+index 8f7e67f..dd57080 100644
+--- a/src/component/FileManager/Sidebar/BasicInfo.tsx
++++ b/src/component/FileManager/Sidebar/BasicInfo.tsx
+@@ -16,6 +16,7 @@ import SessionManager from "../../../session/index.ts";
+ import { sizeToString } from "../../../util";
+ import CrUri from "../../../util/uri.ts";
+ import TimeBadge from "../../Common/TimeBadge.tsx";
++import UserBadge from "../../Common/User/UserBadge.tsx";
+ import ShieldDismiss from "../../Icons/ShieldDismiss.tsx";
+ import ShieldLockFilled from "../../Icons/ShieldLockFilled.tsx";
+ import FileBadge from "../FileBadge.tsx";
+@@ -181,6 +182,19 @@ const BasicInfo = ({ target }: BasicInfoProps) => {
+     return new CrUri(target.metadata[Metadata.restore_uri]);
+   }, [target]);
+ 
++  // Who uploaded the current version. Undefined: not loaded, null: unknown.
++  const uploader = useMemo(() => {
++    if (target.type != FileType.file) {
++      return null;
++    }
++    if (!target.extended_info) {
++      return undefined;
++    }
++    return target.extended_info.entities?.find((e) => e.id == target.primary_entity)?.created_by ?? null;
++  }, [target]);
++
++  const deletedBy = target.metadata?.[Metadata.deleted_by];
++
+   const getFolderSummary = useCallback(() => {
+     setFolderSummary(undefined);
+     dispatch(getFileInfo({ uri: target.path, folder_summary: true }))
+@@ -290,6 +304,24 @@ const BasicInfo = ({ target }: BasicInfoProps) => {
+           }
+         />
+       )}
++      {deletedBy && (
++        <InfoRow
++          title={t("application:fileManager.deletedBy")}
++          content={<UserBadge key={deletedBy} uid={deletedBy} sx={{ width: 20, height: 20 }} />}
++        />
++      )}
++      {uploader !== null && (
++        <InfoRow
++          title={t("application:fileManager.uploadedBy")}
++          content={
++            uploader ? (
++              <UserBadge key={uploader.id} user={uploader} sx={{ width: 20, height: 20 }} />
++            ) : (
++              <Skeleton variant={"text"} width={75} />
++            )
++          }
++        />
++      )}
+       {target.metadata && target.metadata[Metadata.expected_collect_time] && (
+         <InfoRow
+           title={t("application:fileManager.expires")}

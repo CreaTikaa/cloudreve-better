@@ -64,7 +64,9 @@ const (
 	MetadataSharedRedirect      = MetadataSysPrefix + "shared_redirect"
 	MetadataRestoreUri          = MetadataSysPrefix + "restore_uri"
 	MetadataExpectedCollectTime = MetadataSysPrefix + "expected_collect_time"
-	MetadataSharedOwner         = MetadataSysPrefix + "shared_owner"
+	// Hash ID of the user who moved the file to the trash bin
+	MetadataDeletedBy   = MetadataSysPrefix + "deleted_by"
+	MetadataSharedOwner = MetadataSysPrefix + "shared_owner"
 
 	ThumbMetadataPrefix = "thumb:"
 	ThumbDisabledKey    = ThumbMetadataPrefix + "disabled"
